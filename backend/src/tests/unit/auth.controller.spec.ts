@@ -148,16 +148,22 @@ describe('Auth Controller', () => {
       licenseNumber: 'MD-12345',
     };
 
-    it('happy path — calls authService.registerDoctor, sets cookie, returns 201', async () => {
-      (authService.registerDoctor as jest.Mock).mockResolvedValue(TOKENS);
+    it('returns 201 without a session, because the doctor needs admin approval first', async () => {
+      (authService.registerDoctor as jest.Mock).mockResolvedValue({
+        user: { id: 'user-uuid' },
+        pendingApproval: true,
+      });
       const req = mockReq({ body });
       const res = mockRes();
 
       await authController.registerDoctor(req, res, mockNext);
 
       expect(authService.registerDoctor).toHaveBeenCalled();
-      expect(setRefreshTokenCookie).toHaveBeenCalledWith(res, TOKENS.refreshToken);
+      expect(setRefreshTokenCookie).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { user: { id: 'user-uuid' }, pendingApproval: true } })
+      );
     });
   });
 

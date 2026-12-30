@@ -71,7 +71,7 @@ class AppointmentService {
     // Parallelize independent lookups — patient and doctor don't depend on each other
     const [patient, doctor] = await Promise.all([
       patientRepository.findByUserId(userId, { withUser: true }),
-      doctorRepository.findById(doctorId, { withUser: true }),
+      doctorRepository.findById(doctorId, { withUser: true, bookableOnly: true }),
     ]);
     if (!patient) throw new NotFoundError('Patient profile not found');
     if (!doctor) throw new NotFoundError('Doctor not found');
@@ -370,7 +370,7 @@ class AppointmentService {
   }
 
   async getAvailableSlots(doctorId: string, date: string): Promise<string[]> {
-    const doctor = await doctorRepository.findById(doctorId);
+    const doctor = await doctorRepository.findById(doctorId, { bookableOnly: true });
     if (!doctor) throw new NotFoundError('Doctor not found');
 
     const dayOfWeek = getDayOfWeek(new Date(date));

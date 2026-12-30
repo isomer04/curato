@@ -46,9 +46,6 @@ class RegistrationService {
         await createProfile(user.id, t);
       }
 
-      const tokens = generateTokenPair(user.id, user.email, user.role);
-      await userRepository.update(user, { refreshToken: hashToken(tokens.refreshToken) }, t);
-
       const verificationToken = crypto.randomBytes(32).toString('hex');
       const verificationExpiresAt = new Date(Date.now() + EMAIL_VERIFICATION_EXPIRY_MS);
       await userRepository.update(
@@ -67,6 +64,15 @@ class RegistrationService {
       );
 
       logger.info(`User registered successfully: userId=${user.id}, role=${role}`);
+
+      // login() refuses a doctor until an admin approves the profile, so
+      // registering must not hand out a session either.
+      if (role === UserRole.DOCTOR) {
+        return { user: user.toSafeObject(), pendingApproval: true };
+      }
+
+      const tokens = generateTokenPair(user.id, user.email, user.role);
+      await userRepository.update(user, { refreshToken: hashToken(tokens.refreshToken) }, t);
 
       return {
         user: user.toSafeObject(),

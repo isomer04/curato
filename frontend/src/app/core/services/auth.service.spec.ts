@@ -250,7 +250,7 @@ describe('AuthService', () => {
       expect(storageServiceSpy.setUser).toHaveBeenCalled();
     });
 
-    it('AuthService — registerDoctor — success — stores user', () => {
+    it('AuthService — registerDoctor — success — does not start a session', () => {
       const doctorData = {
         email: 'dr@test.com',
         password: 'Password1!',
@@ -267,9 +267,12 @@ describe('AuthService', () => {
 
       const req = httpMock.expectOne(`${environment.apiUrl}/auth/register/doctor`);
       expect(req.request.method).toBe('POST');
-      req.flush({ success: true, data: { user: mockUser, accessToken: 'tok', mfaRequired: false } });
+      req.flush({ success: true, data: { user: mockUser, pendingApproval: true } });
 
-      expect(storageServiceSpy.setUser).toHaveBeenCalled();
+      expect(storageServiceSpy.setUser).not.toHaveBeenCalled();
+      expect(storageServiceSpy.setTokens).not.toHaveBeenCalled();
+      expect(service.isAuthenticated()).toBeFalse();
+      expect(service.isLoading()).toBeFalse();
     });
   });
 

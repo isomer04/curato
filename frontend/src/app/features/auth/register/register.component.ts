@@ -239,29 +239,40 @@ export class RegisterComponent {
 
     this.isLoading.set(true);
 
-    const selectedRole = this.accountForm.getRawValue().role;
-    const registrationObservable =
-      selectedRole === UserRole.PATIENT
-        ? this.authService.registerPatient(this.buildPatientRegistrationData())
-        : this.authService.registerDoctor(this.buildDoctorRegistrationData());
+    if (this.accountForm.getRawValue().role === UserRole.PATIENT) {
+      this.authService.registerPatient(this.buildPatientRegistrationData()).subscribe({
+        next: () => {
+          this.isLoading.set(false);
+          this.notificationService.success(
+            'Registration Successful!',
+            'Account created successfully. Welcome!',
+          );
+          this.router.navigate(['/']); // Navigate to dashboard/home instead of login since we auto-login
+        },
+        error: (error) => this.handleRegistrationError(error),
+      });
+      return;
+    }
 
-    registrationObservable.subscribe({
+    this.authService.registerDoctor(this.buildDoctorRegistrationData()).subscribe({
       next: () => {
         this.isLoading.set(false);
         this.notificationService.success(
-          'Registration Successful!',
-          'Account created successfully. Welcome!',
+          'Registration Received',
+          'Verify your email. You can sign in once an administrator approves your account.',
         );
-        this.router.navigate(['/']); // Navigate to dashboard/home instead of login since we auto-login
+        this.router.navigate(['/auth/login']);
       },
-      error: (error) => {
-        this.isLoading.set(false);
-        this.logger.error('Registration failed:', error);
-
-        const errorMessage = error.error?.message || 'Registration failed. Please try again.';
-        this.notificationService.error('Registration Failed', errorMessage);
-      },
+      error: (error) => this.handleRegistrationError(error),
     });
+  }
+
+  private handleRegistrationError(error: { error?: { message?: string } }): void {
+    this.isLoading.set(false);
+    this.logger.error('Registration failed:', error);
+
+    const errorMessage = error.error?.message || 'Registration failed. Please try again.';
+    this.notificationService.error('Registration Failed', errorMessage);
   }
 
   /**

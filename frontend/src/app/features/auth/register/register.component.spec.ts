@@ -148,13 +148,20 @@ describe('RegisterComponent', () => {
         });
 
         it('should call registerDoctor for doctor role', () => {
-            mockAuthService.registerDoctor.and.returnValue(of(mockSuccessResponse));
+            mockAuthService.registerDoctor.and.returnValue(
+                of({ success: true, data: { user: mockSuccessResponse.data.user, pendingApproval: true as const } }),
+            );
             fillValidForm(UserRole.DOCTOR);
 
             component['onSubmit']();
 
             expect(mockAuthService.registerDoctor).toHaveBeenCalled();
-            expect(mockNotificationService.success).toHaveBeenCalled();
+            expect(mockNotificationService.success).toHaveBeenCalledWith(
+                'Registration Received',
+                jasmine.stringContaining('administrator approves'),
+            );
+            // No session yet, so the doctor goes to the login page and not to a dashboard
+            expect(router.navigate).toHaveBeenCalledWith(['/auth/login']);
         });
 
         it('should handle registration error', () => {

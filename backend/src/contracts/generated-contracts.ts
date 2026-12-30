@@ -155,6 +155,19 @@ export interface DoctorRegistrationRequestContract {
   languages?: string[];
 }
 
+/**
+ * Response of POST /auth/register/doctor. It holds no tokens: a doctor can log
+ * in only after an administrator approves the account.
+ */
+export interface DoctorRegistrationResponseContract {
+  success: boolean;
+  data: {
+    user: ApiUserContract;
+    pendingApproval: true;
+  };
+  message?: string;
+}
+
 // Appointments
 
 export interface ApiPrescriptionContract {

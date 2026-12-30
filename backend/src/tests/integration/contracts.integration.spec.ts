@@ -105,4 +105,18 @@ describe('Integration contracts', () => {
     expect(response.body.message).toBe('Validation failed');
     expect(response.body.errors).toEqual(expect.objectContaining({ body: expect.any(Array) }));
   });
+
+  it('does not let anyone register as a doctor without a license', async () => {
+    const response = await request(app).post('/api/v1/auth/register').send({
+      email: 'fake-doctor@example.com',
+      password: 'StrongPass1!',
+      confirmPassword: 'StrongPass1!',
+      firstName: 'Fake',
+      lastName: 'Doctor',
+      role: UserRole.DOCTOR,
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors).toEqual(expect.objectContaining({ role: expect.any(Array) }));
+  });
 });

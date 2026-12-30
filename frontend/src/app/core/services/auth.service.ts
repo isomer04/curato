@@ -12,6 +12,7 @@ import {
   DoctorRegisterData,
   AuthResponse,
 } from '../models';
+import { DoctorRegistrationResponseContract } from '../contracts/generated-contracts';
 import { StorageService } from './storage.service';
 import { LoggerService } from './logger.service';
 
@@ -144,21 +145,13 @@ export class AuthService {
     );
   }
 
-  registerDoctor(data: DoctorRegisterData): Observable<AuthResponse> {
+  /** Registers a doctor. No session starts: an administrator must approve the account first. */
+  registerDoctor(data: DoctorRegisterData): Observable<DoctorRegistrationResponseContract> {
     this.isLoadingSignal.set(true);
 
-    return this.http.post<AuthResponse>(`${this.apiUrl}/register/doctor`, data).pipe(
-      tap((response) => {
-        if (response.success && !response.data.mfaRequired) {
-          const { user, accessToken } = response.data;
-          this.handleAuthSuccess(user, accessToken);
-        }
-      }),
-      catchError((error: unknown) => {
-        this.isLoadingSignal.set(false);
-        return throwError(() => error);
-      }),
-    );
+    return this.http
+      .post<DoctorRegistrationResponseContract>(`${this.apiUrl}/register/doctor`, data)
+      .pipe(finalize(() => this.isLoadingSignal.set(false)));
   }
 
   verifyMfaLogin(tempToken: string, token: string): Observable<AuthResponse> {

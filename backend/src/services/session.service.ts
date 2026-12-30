@@ -17,6 +17,19 @@ const PASSWORD_RESET_EXPIRY_MS = 60 * 60 * 1000;
 const EMAIL_VERIFICATION_EXPIRY_MS = 2 * 24 * 60 * 60 * 1000;
 
 class SessionService {
+  /** Doctors must be approved by an admin before they can hold a session. */
+  private async assertDoctorApproved(user: User): Promise<void> {
+    if (user.role !== UserRole.DOCTOR) {
+      return;
+    }
+    const doctor = await doctorRepository.findByUserId(user.id);
+    if (doctor && !doctor.isApproved) {
+      throw new UnauthorizedError(
+        'Your doctor account is pending admin approval. You can log in once it is approved.'
+      );
+    }
+  }
+
   async login(credentials: LoginCredentials): Promise<AuthResponse> {
     const { email, password } = credentials;
 
@@ -50,15 +63,7 @@ class SessionService {
       );
     }
 
-    // Doctors must be approved by an admin before they can log in.
-    if (user.role === UserRole.DOCTOR) {
-      const doctor = await doctorRepository.findByUserId(user.id);
-      if (doctor && !doctor.isApproved) {
-        throw new UnauthorizedError(
-          'Your doctor account is pending admin approval. You will receive an email once approved.'
-        );
-      }
-    }
+    await this.assertDoctorApproved(user);
 
     const isValidPassword = await user.comparePassword(password);
     if (!isValidPassword) {
@@ -132,6 +137,7 @@ class SessionService {
       }
 
       if (!user.isActive) throw new UnauthorizedError('Account is deactivated');
+      await this.assertDoctorApproved(user);
 
       const tokens = generateTokenPair(user.id, user.email, user.role);
       await userRepository.update(user, { refreshToken: hashToken(tokens.refreshToken) });

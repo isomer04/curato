@@ -121,12 +121,11 @@ export const registerDoctor = asyncHandler(async (req: TypedBody<RegisterDoctorB
     languages,
   });
 
-  setRefreshTokenCookie(res, result.refreshToken!);
-
+  // No tokens here: a doctor can log in only after an admin approves the account.
   createdResponse(
     res,
-    { user: result.user, accessToken: result.accessToken },
-    'Doctor registration successful'
+    { user: result.user, pendingApproval: true },
+    'Registration received. Verify your email, then wait for an administrator to approve your account.'
   );
 });
 

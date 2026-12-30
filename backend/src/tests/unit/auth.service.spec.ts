@@ -278,7 +278,25 @@ describe('AuthService', () => {
         expect.objectContaining({ licenseNumber: 'LIC-001' }),
         expect.anything()
       );
-      expect(result.accessToken).toBe(TOKENS.accessToken);
+      expect(result.user).toBeDefined();
+    });
+
+    it('issues no tokens, because an admin has not approved the doctor yet', async () => {
+      (userRepository.findByEmail as jest.Mock).mockResolvedValue(null);
+      (doctorRepository.findByLicenseNumber as jest.Mock).mockResolvedValue(null);
+      (userRepository.create as jest.Mock).mockResolvedValue(makeUser({ role: UserRole.DOCTOR }));
+      (doctorRepository.create as jest.Mock).mockResolvedValue({});
+
+      const result = await authService.registerDoctor(payload);
+
+      expect(result.pendingApproval).toBe(true);
+      expect(result.accessToken).toBeUndefined();
+      expect(result.refreshToken).toBeUndefined();
+      expect(userRepository.update).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ refreshToken: expect.anything() }),
+        expect.anything()
+      );
     });
 
     it('throws ConflictError when email already registered', async () => {

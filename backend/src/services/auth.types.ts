@@ -38,6 +38,8 @@ export interface AuthResponse {
   user?: SafeUser;
   accessToken?: string;
   refreshToken?: string;
+  /** Set when a doctor has registered and must wait for an admin. No tokens are issued. */
+  pendingApproval?: boolean;
   mfaRequired?: boolean;
   tempToken?: string;
 }

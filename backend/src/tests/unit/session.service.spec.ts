@@ -289,6 +289,17 @@ describe('SessionService', () => {
       await expect(sessionService.refreshToken(rawToken)).rejects.toThrow(UnauthorizedError);
     });
 
+    it('refuses a doctor who is not approved, and issues no new tokens', async () => {
+      const rawToken = 'raw-refresh-token';
+      const user = makeUser({ refreshToken: hashToken(rawToken), role: UserRole.DOCTOR });
+      (verifyRefreshToken as jest.Mock).mockReturnValue({ userId: 'user-uuid' });
+      (userRepository.findById as jest.Mock).mockResolvedValue(user);
+      (doctorRepository.findByUserId as jest.Mock).mockResolvedValue({ isApproved: false });
+
+      await expect(sessionService.refreshToken(rawToken)).rejects.toThrow(/pending admin approval/);
+      expect(generateTokenPair).not.toHaveBeenCalled();
+    });
+
     it('wraps generic JWT errors in UnauthorizedError', async () => {
       (verifyRefreshToken as jest.Mock).mockImplementation(() => {
         throw new Error('jwt malformed');

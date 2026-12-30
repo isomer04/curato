@@ -45,10 +45,10 @@ const baseRegisterFields = {
 export const RegisterBodySchema = z
   .strictObject({
     ...baseRegisterFields,
+    // Doctors must use /auth/register/doctor. That route collects a license
+    // number and creates the profile that an admin has to approve.
     role: z
-      .enum([UserRole.PATIENT, UserRole.DOCTOR], {
-        message: `Role must be one of: ${UserRole.PATIENT}, ${UserRole.DOCTOR}`,
-      })
+      .literal(UserRole.PATIENT, { message: `Role must be ${UserRole.PATIENT}` })
       .optional(),
   })
   .refine(data => data.password === data.confirmPassword, {
