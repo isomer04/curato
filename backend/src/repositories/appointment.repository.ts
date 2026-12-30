@@ -6,7 +6,7 @@ import { sequelize } from '../config/database';
 export interface CreateAppointmentData {
   patientId: string;
   doctorId: string;
-  appointmentDate: Date;
+  appointmentDate: string;
   startTime: string;
   endTime: string;
   reasonForVisit: string;
@@ -24,7 +24,7 @@ export interface AppointmentFilters {
 }
 
 export interface UpdateAppointmentData {
-  appointmentDate?: Date;
+  appointmentDate?: string;
   startTime?: string;
   endTime?: string;
   reasonForVisit?: string;

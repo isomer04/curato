@@ -15,6 +15,7 @@
     "test:watch": "jest --watch",
     "test:unit": "jest --testPathPatterns=unit",
     "test:integration": "jest --testPathPatterns=integration",
+    "test:db": "jest --testPathPatterns=tests/db --runInBand",
     "typecheck": "tsc --noEmit",
     "seed": "ts-node --transpile-only scripts/seed.ts",
     "seed:demo-accounts": "ts-node --transpile-only scripts/seed-demo-accounts.ts",

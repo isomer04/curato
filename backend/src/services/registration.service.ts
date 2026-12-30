@@ -15,6 +15,7 @@ import {
   hashToken,
 } from './auth.types';
 import { emailService } from './email.service';
+import { toDateOnly } from '../utils/date.util';
 import { sendEmailWithRetry } from '../utils/email-retry.util';
 import { PatientAllergy, DoctorLanguage } from '../models';
 
@@ -93,7 +94,7 @@ class RegistrationService {
       const patient = await patientRepository.create(
         {
           userId,
-          dateOfBirth: new Date(dateOfBirth),
+          dateOfBirth: toDateOnly(dateOfBirth),
           gender,
           bloodGroup,
           emergencyContactName,

@@ -31,7 +31,9 @@ const sequelize = new Sequelize({
   },
   dialectOptions: {
     charset: 'utf8mb4',
-    typeCast: true,
+    // Do not set `typeCast` here. It replaces Sequelize's own column parser, and
+    // DATE columns then come back as midnight-UTC Date objects instead of
+    // 'YYYY-MM-DD' strings. Browsers west of UTC show those one day early.
     // Enforce TLS for database connections in production.
     // HIPAA §164.312(e)(1) requires encryption for PHI in transit.
     // mysql2 uses the Node.js tls module; setting ssl to true triggers

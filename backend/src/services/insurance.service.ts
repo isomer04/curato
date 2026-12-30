@@ -65,8 +65,8 @@ class InsuranceService {
       subscriberName: input.subscriberName,
       subscriberRelation: input.subscriberRelation || 'self',
       planType: input.planType,
-      coverageStartDate: new Date(input.coverageStartDate),
-      coverageEndDate: input.coverageEndDate ? new Date(input.coverageEndDate) : undefined,
+      coverageStartDate: input.coverageStartDate,
+      coverageEndDate: input.coverageEndDate,
       copayAmount: input.copayAmount,
       deductibleAmount: input.deductibleAmount,
       verificationStatus: InsuranceStatus.PENDING,
@@ -96,9 +96,9 @@ class InsuranceService {
       payload['subscriberRelation'] = input.subscriberRelation;
     if (input.planType !== undefined) payload['planType'] = input.planType;
     if (input.coverageStartDate !== undefined)
-      payload['coverageStartDate'] = new Date(input.coverageStartDate);
+      payload['coverageStartDate'] = input.coverageStartDate;
     if (input.coverageEndDate !== undefined)
-      payload['coverageEndDate'] = new Date(input.coverageEndDate);
+      payload['coverageEndDate'] = input.coverageEndDate;
     if (input.copayAmount !== undefined) payload['copayAmount'] = input.copayAmount;
     if (input.deductibleAmount !== undefined) payload['deductibleAmount'] = input.deductibleAmount;
 

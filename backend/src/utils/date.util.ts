@@ -21,6 +21,15 @@ export const formatDate = (date: Date): string => {
   return date.toISOString().split('T')[0];
 };
 
+/**
+ * Convert an ISO date or datetime string (or a Date) to 'YYYY-MM-DD' in UTC.
+ *
+ * Use this for every DATEONLY column. Sequelize formats a Date object in the
+ * server's local time zone, so on a server west of UTC `new Date('2027-01-06')`
+ * is stored as 2027-01-05. A plain string is stored as it is.
+ */
+export const toDateOnly = (value: string | Date): string => formatDate(new Date(value));
+
 export const formatTime = (date: Date): string => {
   // Use UTC to stay consistent with formatDate (toISOString) and getDayOfWeek (getUTCDay).
   // toTimeString() returns local server time and silently offsets stored times when the

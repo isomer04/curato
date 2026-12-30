@@ -1,6 +1,7 @@
 import {
   getDayOfWeek,
   formatDate,
+  toDateOnly,
   formatTime,
   parseTime,
   timeToMinutes,
@@ -18,6 +19,20 @@ import {
 import { DayOfWeek } from '../../types/constants';
 
 describe('date.util', () => {
+
+  describe('toDateOnly', () => {
+    it.each([
+      ['2027-01-06', '2027-01-06'],
+      ['2027-01-06T00:00:00.000Z', '2027-01-06'],
+      [new Date('2027-01-06T23:59:59.000Z'), '2027-01-06'],
+    ])('turns %s into a UTC calendar day', (input, expected) => {
+      expect(toDateOnly(input)).toBe(expected);
+    });
+
+    it('rejects an invalid date', () => {
+      expect(() => toDateOnly('not a date')).toThrow(RangeError);
+    });
+  });
 
   describe('getDayOfWeek', () => {
     // Use UTC dates so tests are timezone-independent

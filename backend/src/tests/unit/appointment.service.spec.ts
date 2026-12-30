@@ -695,8 +695,8 @@ describe('AppointmentService', () => {
     });
   });
 
-  describe('update — branch coverage for appointmentDate conversion', () => {
-    it('converts appointmentDate string to Date when provided', async () => {
+  describe('update — appointmentDate is stored as given', () => {
+    it('passes appointmentDate on as a plain date string', async () => {
       const appt = makeAppointment();
       const updated = makeAppointment({ appointmentDate: new Date('2025-09-15') });
       (appointmentRepository.findById as jest.Mock)
@@ -715,7 +715,7 @@ describe('AppointmentService', () => {
       expect(result).toBeDefined();
       expect(appointmentRepository.update).toHaveBeenCalledWith(
         appt,
-        expect.objectContaining({ appointmentDate: expect.any(Date) })
+        expect.objectContaining({ appointmentDate: '2025-09-15' })
       );
     });
   });

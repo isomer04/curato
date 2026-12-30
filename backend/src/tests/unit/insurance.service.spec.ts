@@ -84,14 +84,14 @@ describe('InsuranceService', () => {
       await expect(insuranceService.create('u1', input)).rejects.toThrow(NotFoundError);
     });
 
-    it('passes optional coverageEndDate as Date', async () => {
+    it('passes optional coverageEndDate as a plain date string', async () => {
       (patientRepository.findByUserId as jest.Mock).mockResolvedValue(makePatient());
       (insuranceRepository.create as jest.Mock).mockResolvedValue(makeInsurance());
 
       await insuranceService.create('u1', { ...input, coverageEndDate: '2024-12-31' });
 
       expect(insuranceRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ coverageEndDate: expect.any(Date) })
+        expect.objectContaining({ coverageEndDate: '2024-12-31' })
       );
     });
   });
@@ -322,8 +322,8 @@ describe('InsuranceService', () => {
           groupNumber: 'GRP-001',
           subscriberRelation: 'spouse',
           planType: 'PPO',
-          coverageStartDate: expect.any(Date),
-          coverageEndDate: expect.any(Date),
+          coverageStartDate: '2024-01-01',
+          coverageEndDate: '2024-12-31',
           copayAmount: 30,
           deductibleAmount: 500,
         })

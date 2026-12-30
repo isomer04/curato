@@ -65,11 +65,11 @@ describe('migrations', () => {
 
     initializeAssociations();
     const missing = Object.values(sequelize.models).flatMap(model => {
-      const columns = queryInterface.tables.get(String(model.getTableName())) ?? {};
+      const columns = queryInterface.tables.get(model.tableName) ?? {};
       return Object.values(model.getAttributes())
         .map(attribute => attribute.field as string)
         .filter(field => !(field in columns))
-        .map(field => `${String(model.getTableName())}.${field}`);
+        .map(field => `${model.tableName}.${field}`);
     });
 
     expect(missing).toEqual([]);

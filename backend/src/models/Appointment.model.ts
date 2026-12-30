@@ -21,7 +21,7 @@ export class Appointment extends Model<
   declare id: CreationOptional<string>;
   declare patientId: ForeignKey<Patient['id']>;
   declare doctorId: ForeignKey<Doctor['id']>;
-  declare appointmentDate: Date;
+  declare appointmentDate: string; // DATEONLY: 'YYYY-MM-DD'
   declare startTime: string;
   declare endTime: string;
   declare status: CreationOptional<AppointmentStatus>;

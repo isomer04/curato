@@ -77,8 +77,7 @@ class AppointmentService {
     if (!doctor) throw new NotFoundError('Doctor not found');
     const patientId = patient.id;
 
-    const appointmentDateObj = new Date(appointmentDate);
-    const dayOfWeek = getDayOfWeek(appointmentDateObj);
+    const dayOfWeek = getDayOfWeek(new Date(appointmentDate));
 
     const availability = await availabilityRepository.findForDay(
       doctorId,
@@ -110,7 +109,7 @@ class AppointmentService {
         {
           patientId,
           doctorId,
-          appointmentDate: appointmentDateObj,
+          appointmentDate,
           startTime,
           endTime,
           reasonForVisit,
@@ -200,7 +199,7 @@ class AppointmentService {
 
     // Conflict check only when date/time is changing
     if (data.appointmentDate || data.startTime) {
-      const newDate = data.appointmentDate || appointment.appointmentDate.toString();
+      const newDate = data.appointmentDate || appointment.appointmentDate;
       const newStart = data.startTime || appointment.startTime;
       const newEnd = data.endTime || appointment.endTime;
 
@@ -218,11 +217,7 @@ class AppointmentService {
       if (conflict) throw new ConflictError('This time slot is already booked');
     }
 
-    const { appointmentDate, ...rest } = data;
-    const payload: Record<string, unknown> = { ...rest };
-    if (appointmentDate) payload['appointmentDate'] = new Date(appointmentDate);
-
-    await appointmentRepository.update(appointment, payload);
+    await appointmentRepository.update(appointment, data);
 
     logger.info(`Appointment updated: ${appointment.id}`);
     return this.getById(id);
@@ -261,7 +256,7 @@ class AppointmentService {
           AppEventBus.emit(SystemEvents.APPOINTMENT_CANCELLED, {
             userId: notifyUserId,
             title: 'Appointment Cancelled',
-            message: `Appointment scheduled for ${String(appointment.appointmentDate)} at ${appointment.startTime} has been cancelled.`,
+            message: `Appointment scheduled for ${appointment.appointmentDate} at ${appointment.startTime} has been cancelled.`,
             type: 'appointment_cancelled',
             metadata: { appointmentId: id },
           });
@@ -300,7 +295,7 @@ class AppointmentService {
           AppEventBus.emit(SystemEvents.APPOINTMENT_CONFIRMED, {
             userId: patientUserId,
             title: 'Appointment Confirmed',
-            message: `Your appointment on ${String(appointment.appointmentDate)} at ${appointment.startTime} has been confirmed.`,
+            message: `Your appointment on ${appointment.appointmentDate} at ${appointment.startTime} has been confirmed.`,
             type: 'appointment_confirmed',
             metadata: { appointmentId: id },
           });

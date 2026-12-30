@@ -23,8 +23,8 @@ export class DoctorAvailability extends Model<
     declare endTime: string;
     declare slotDuration: number; // in minutes
     declare isActive: CreationOptional<boolean>;
-    declare effectiveFrom: Date;
-    declare effectiveTo: CreationOptional<Date>;
+    declare effectiveFrom: string; // DATEONLY: 'YYYY-MM-DD'
+    declare effectiveTo: CreationOptional<string>;
     declare createdAt: CreationOptional<Date>;
     declare updatedAt: CreationOptional<Date>;
     // Soft-delete: retaining a historical trace of when a doctor was available

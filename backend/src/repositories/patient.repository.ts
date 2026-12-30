@@ -3,7 +3,7 @@ import { Patient, User } from '../models';
 
 export interface CreatePatientData {
   userId: string;
-  dateOfBirth: Date;
+  dateOfBirth: string;
   gender: string;
   bloodGroup?: string;
   emergencyContactName?: string;

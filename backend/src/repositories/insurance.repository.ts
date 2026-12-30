@@ -9,8 +9,8 @@ export interface CreateInsuranceData {
   subscriberName: string;
   subscriberRelation?: string;
   planType?: string;
-  coverageStartDate: Date;
-  coverageEndDate?: Date;
+  coverageStartDate: string;
+  coverageEndDate?: string;
   copayAmount?: number;
   deductibleAmount?: number;
   verificationStatus: InsuranceStatus;
