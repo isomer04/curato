@@ -1,7 +1,12 @@
 import { Request } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PhiAction, PhiResourceType, AuditOutcome } from '../models/PhiAuditLog.model';
+import {
+  PhiAction,
+  PhiResourceType,
+  AuditOutcome,
+  PHI_AUDIT_USER_AGENT_MAX,
+} from '../models/PhiAuditLog.model';
 import { phiAuditRepository } from '../repositories/phi-audit.repository';
 import { logger } from '../config/logger';
 import { UserRole } from '../types/constants';
@@ -19,6 +24,8 @@ export interface LogPhiAccessParams {
   resourceId?: string | null;
   /** Express request — used to extract IP and User-Agent. */
   request: Request;
+  /** Client IP read earlier. A closed socket no longer knows its remote address. */
+  ipAddress?: string | null;
   outcome: AuditOutcome;
   /** Optional freeform context (e.g. export format, record count). */
   details?: Record<string, unknown>;
@@ -39,7 +46,10 @@ export interface LogPhiAccessParams {
 const resolveIpAddress = (req: Request): string | null =>
   req.ip ?? req.socket?.remoteAddress ?? null;
 
-const resolveUserAgent = (req: Request): string | null => req.headers['user-agent'] ?? null;
+// The client controls this header. Cut it to the column width, or an over-long
+// value makes the insert fail and keeps the access out of the audit table.
+const resolveUserAgent = (req: Request): string | null =>
+  req.headers['user-agent']?.slice(0, PHI_AUDIT_USER_AGENT_MAX) ?? null;
 
 const PHI_AUDIT_MAX_ATTEMPTS = 3;
 const PHI_AUDIT_RETRY_DELAY_MS = 100;
@@ -85,7 +95,7 @@ class PhiAuditService {
       resourceType,
       patientId: patientId ?? null,
       resourceId: resourceId ?? null,
-      ipAddress: resolveIpAddress(request),
+      ipAddress: params.ipAddress ?? resolveIpAddress(request),
       userAgent: resolveUserAgent(request),
       outcome,
       details: details ?? null,

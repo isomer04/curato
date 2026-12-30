@@ -4,9 +4,35 @@ import { type Request, type Response } from 'express';
 
 const { combine, timestamp, printf, colorize, errors } = winston.format;
 
-const logFormat = printf(({ level, message, timestamp, stack }) => {
-  return `${String(timestamp)} [${level}]: ${String(stack ?? message)}`;
-});
+const SPLAT = Symbol.for('splat');
+
+/**
+ * One log line: time, level, message, then any extra data that was passed.
+ *
+ * When an Error is passed, only its stack is printed. Its other properties are
+ * left out on purpose: a Sequelize error carries the SQL text with its values,
+ * and those can be PHI.
+ */
+export const formatLogLine = (info: winston.Logform.TransformableInfo): string => {
+  const { level, message, timestamp, stack, service: _service, ...meta } = info;
+  const head = `${String(timestamp)} [${level}]: `;
+  if (typeof stack === 'string') {
+    return head + stack;
+  }
+
+  const splat = (info[SPLAT] as unknown[] | undefined) ?? [];
+  const extras = splat.filter(value => typeof value === 'string').map(String);
+  if (Object.keys(meta).length > 0) {
+    extras.push(
+      JSON.stringify(meta, (_key, value: unknown) =>
+        value instanceof Error ? value.message : value
+      )
+    );
+  }
+  return head + [String(message), ...extras].join(' ');
+};
+
+const logFormat = printf(formatLogLine);
 
 const logDir = path.join(__dirname, '../../logs');
 

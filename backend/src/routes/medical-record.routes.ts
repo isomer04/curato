@@ -9,22 +9,12 @@ import {
   PhiAction,
   PhiResourceType,
 } from '../middleware/phi-audit.middleware';
-import { patientRepository } from '../repositories';
-import { AuthenticatedRequest } from '../types/express-augment';
+import { resolveOwnPatientId } from './phi-patient.resolvers';
 import { getRecordsValidation } from '../dto/medical-record.dto';
 
 const router = Router();
 
 router.use(authMiddleware);
-
-/**
- * Resolves the patient UUID from the authenticated user's ID.
- * Used by PHI audit middleware to attach the correct patientId to each log entry.
- */
-const resolvePatientIdFromUser = async (req: AuthenticatedRequest): Promise<string | null> => {
-  const patient = await patientRepository.findByUserId(req.user.userId);
-  return patient?.id ?? null;
-};
 
 /**
  * @route   GET /api/v1/medical-records/my-records
@@ -38,7 +28,7 @@ router.get(
   createPhiAuditMiddleware({
     action: PhiAction.VIEW_MEDICAL_RECORDS,
     resourceType: PhiResourceType.MEDICAL_RECORD,
-    resolvePatientId: resolvePatientIdFromUser,
+    resolvePatientId: resolveOwnPatientId,
   }),
   medicalRecordController.getMyRecords
 );
@@ -54,7 +44,7 @@ router.get(
   createPhiAuditMiddleware({
     action: PhiAction.EXPORT_RECORDS_CSV,
     resourceType: PhiResourceType.MEDICAL_RECORD,
-    resolvePatientId: resolvePatientIdFromUser,
+    resolvePatientId: resolveOwnPatientId,
   }),
   medicalRecordController.exportMyRecordsCsv
 );
@@ -70,7 +60,7 @@ router.get(
   createPhiAuditMiddleware({
     action: PhiAction.EXPORT_RECORDS_PDF,
     resourceType: PhiResourceType.MEDICAL_RECORD,
-    resolvePatientId: resolvePatientIdFromUser,
+    resolvePatientId: resolveOwnPatientId,
   }),
   medicalRecordController.exportMyRecordsPdf
 );

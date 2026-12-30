@@ -4,7 +4,9 @@ import { authMiddleware } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { requirePatient, requireDoctorOrAdmin } from '../middleware/role.middleware';
 import { createPhiAuditMiddleware, PhiAction, PhiResourceType } from '../middleware/phi-audit.middleware';
-import { appointmentRepository, patientRepository } from '../repositories';
+import { appointmentRepository } from '../repositories';
+import { resolveOwnPatientId } from './phi-patient.resolvers';
+import { UserRole } from '../types/constants';
 import { AuthenticatedRequest } from '../types/express-augment';
 import {
   createAppointmentValidation,
@@ -24,11 +26,15 @@ router.use(authMiddleware);
 // PHI patient-ID resolvers
 
 /**
- * Used on POST / (book appointment) — the patient IS the authenticated user.
+ * Used on GET / — a patient lists their own appointments. For staff the list can
+ * cover many patients, so only an explicit patientId filter is recorded.
  */
-const resolvePatientIdFromUser = async (req: AuthenticatedRequest): Promise<string | null> => {
-    const patient = await patientRepository.findByUserId(req.user.userId);
-    return patient?.id ?? null;
+const resolvePatientIdForList = async (req: AuthenticatedRequest): Promise<string | null> => {
+    if (req.user.role === UserRole.PATIENT) {
+        return resolveOwnPatientId(req);
+    }
+    const { patientId } = req.query as { patientId?: string };
+    return patientId ?? null;
 };
 
 /**
@@ -50,6 +56,11 @@ const resolvePatientIdFromAppointment = async (req: AuthenticatedRequest): Promi
 router.get(
     '/',
     validate(getAppointmentsValidation),
+    createPhiAuditMiddleware({
+        action: PhiAction.VIEW_APPOINTMENT,
+        resourceType: PhiResourceType.APPOINTMENT,
+        resolvePatientId: resolvePatientIdForList,
+    }),
     appointmentController.getAppointments
 );
 
@@ -98,7 +109,7 @@ router.post(
     createPhiAuditMiddleware({
         action: PhiAction.BOOK_APPOINTMENT,
         resourceType: PhiResourceType.APPOINTMENT,
-        resolvePatientId: resolvePatientIdFromUser,
+        resolvePatientId: resolveOwnPatientId,
     }),
     appointmentController.createAppointment
 );

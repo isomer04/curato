@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as SequelizeLib from 'sequelize';
 import { sequelize } from '../../config/database';
-import { initializeAssociations } from '../../models';
+import { initializeAssociations, PhiAction } from '../../models';
 
 type Columns = Record<string, unknown>;
 
@@ -52,18 +52,20 @@ class FakeQueryInterface {
 }
 
 describe('migrations', () => {
-  it('create every column that the models use', async () => {
-    const queryInterface = new FakeQueryInterface();
-    const files = fs.readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.js')).sort();
+  const queryInterface = new FakeQueryInterface();
 
+  beforeAll(async () => {
+    const files = fs.readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.js')).sort();
     for (const file of files) {
       const migration = require(path.join(MIGRATIONS_DIR, file)) as {
         up: (qi: unknown, lib: unknown) => Promise<void>;
       };
       await migration.up(queryInterface, SequelizeLib);
     }
-
     initializeAssociations();
+  });
+
+  it('create every column that the models use', () => {
     const missing = Object.values(sequelize.models).flatMap(model => {
       const columns = queryInterface.tables.get(model.tableName) ?? {};
       return Object.values(model.getAttributes())
@@ -73,5 +75,15 @@ describe('migrations', () => {
     });
 
     expect(missing).toEqual([]);
+  });
+
+  it('let the audit table store every PHI action that the API records', () => {
+    const statements = queryInterface.sequelize.query.mock.calls.map(([sql]) => String(sql));
+    const enums = statements
+      .map(sql => /phi_audit_logs[\s\S]*?\baction ENUM\(([^)]*)\)/i.exec(sql)?.[1])
+      .filter(Boolean);
+    const allowed = [...String(enums.at(-1)).matchAll(/'([^']+)'/g)].map(match => match[1]);
+
+    expect(allowed.sort()).toEqual(Object.values(PhiAction).sort());
   });
 });

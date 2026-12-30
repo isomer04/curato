@@ -81,6 +81,16 @@ describe('PhiAuditService', () => {
       );
     });
 
+    it('cuts a user agent that is longer than the column, so the row is still stored', async () => {
+      (phiAuditRepository.create as jest.Mock).mockResolvedValue({ id: 'audit-ua' });
+      const request = makeRequest({ headers: { 'user-agent': 'x'.repeat(5000) } });
+
+      await phiAuditService.log({ ...baseParams, request });
+
+      const [entry] = (phiAuditRepository.create as jest.Mock).mock.calls[0];
+      expect(entry.userAgent).toHaveLength(512);
+    });
+
     it('sets resourceId when provided', async () => {
       (phiAuditRepository.create as jest.Mock).mockResolvedValue({ id: 'audit-3' });
 

@@ -17,6 +17,9 @@ import {
 import { sequelize } from '../config/database';
 import { UserRole } from '../types/constants';
 
+/** Column width of user_agent. MySQL rejects the whole row when a value is longer. */
+export const PHI_AUDIT_USER_AGENT_MAX = 512;
+
 export const PhiAction = {
   VIEW_MEDICAL_RECORDS: 'view_medical_records',
   EXPORT_RECORDS_CSV: 'export_records_csv',
@@ -28,6 +31,7 @@ export const PhiAction = {
   CONFIRM_APPOINTMENT: 'confirm_appointment',
   COMPLETE_APPOINTMENT: 'complete_appointment',
   VIEW_PATIENT_PROFILE: 'view_patient_profile',
+  UPDATE_PATIENT_PROFILE: 'update_patient_profile',
   VIEW_MESSAGES: 'view_messages',
   SEND_MESSAGE: 'send_message',
   VIEW_INSURANCE: 'view_insurance',
@@ -107,7 +111,7 @@ PhiAuditLog.init(
       allowNull: true,
     },
     userAgent: {
-      type: DataTypes.STRING(512),
+      type: DataTypes.STRING(PHI_AUDIT_USER_AGENT_MAX),
       allowNull: true,
     },
     outcome: {
