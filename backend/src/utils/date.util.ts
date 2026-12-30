@@ -30,6 +30,15 @@ export const formatDate = (date: Date): string => {
  */
 export const toDateOnly = (value: string | Date): string => formatDate(new Date(value));
 
+/** 'YYYY-MM-DD' for a real calendar day. '2027-02-30' and '2027-1-5' are refused. */
+export const isDateOnly = (value: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+
 export const formatTime = (date: Date): string => {
   // Use UTC to stay consistent with formatDate (toISOString) and getDayOfWeek (getUTCDay).
   // toTimeString() returns local server time and silently offsets stored times when the
@@ -103,8 +112,9 @@ export const isDateInFuture = (date: Date): boolean => {
 };
 
 export const addDays = (date: Date, days: number): Date => {
+  // UTC, like the rest of this file. Local days change length when clocks change.
   const result = new Date(date);
-  result.setDate(result.getDate() + days);
+  result.setUTCDate(result.getUTCDate() + days);
   return result;
 };
 

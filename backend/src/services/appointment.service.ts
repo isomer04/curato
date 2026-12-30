@@ -1,6 +1,14 @@
+import type { Transaction } from 'sequelize';
 import { sequelize } from '../config/database';
 import { AppointmentStatus, MedicalRecordType, UserRole } from '../types/constants';
-import { addMinutesToTime, getDayOfWeek, doTimesOverlap } from '../utils/date.util';
+import {
+  addMinutesToTime,
+  getDayOfWeek,
+  doTimesOverlap,
+  minutesToTime,
+  timeToMinutes,
+} from '../utils/date.util';
+import { hasSlotStarted } from '../utils/clinic-time.util';
 import { logger } from '../config/logger';
 import { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from '../shared/errors';
 import { Appointment, MedicalRecord, Prescription } from '../models';
@@ -12,6 +20,7 @@ import {
   doctorRepository,
   availabilityRepository,
 } from '../repositories';
+import type { UpdateAppointmentData as RepoUpdateData } from '../repositories/appointment.repository';
 
 
 /**
@@ -40,7 +49,6 @@ export interface UpdateAppointmentData {
   startTime?: string;
   endTime?: string;
   reasonForVisit?: string;
-  notes?: string;
   status?: AppointmentStatus;
 }
 
@@ -64,9 +72,76 @@ export interface AppointmentFilters {
 
 const DEFAULT_SLOT_DURATION = DEFAULT_SLOT_DURATION_MINUTES; // imported from config/constants — do not redeclare
 
+interface Slot {
+  doctorId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+}
+
 class AppointmentService {
+  /**
+   * Check that the doctor works at the requested time, and return the slot with
+   * normalised times. Without an endTime the visit lasts `length` minutes, or
+   * one slot.
+   */
+  private async resolveSlot(
+    doctorId: string,
+    date: string,
+    startTime: string,
+    endTime?: string,
+    length?: number
+  ): Promise<Slot> {
+    const availability = await availabilityRepository.findForDay(
+      doctorId,
+      getDayOfWeek(new Date(date)),
+      date
+    );
+    if (!availability) throw new BadRequestError('Doctor is not available on this day');
+
+    // Compare minutes, not text: the database returns '09:00:00' and the request
+    // holds '09:00' or '9:00', which sort in the wrong order as strings.
+    const start = timeToMinutes(startTime);
+    const end = endTime
+      ? timeToMinutes(endTime)
+      : start + (length ?? (availability.slotDuration || DEFAULT_SLOT_DURATION));
+    const opens = timeToMinutes(availability.startTime);
+    const closes = timeToMinutes(availability.endTime);
+
+    if (start >= end) throw new BadRequestError('End time must be after start time');
+    if (start < opens || end > closes) {
+      throw new BadRequestError(
+        `Doctor's working hours on this day are ${minutesToTime(opens)} - ${minutesToTime(closes)}`
+      );
+    }
+    if (hasSlotStarted(date, start)) {
+      throw new BadRequestError('This time has already passed');
+    }
+
+    return { doctorId, date, startTime: minutesToTime(start), endTime: minutesToTime(end) };
+  }
+
+  /**
+   * Make sure nobody else holds the slot.
+   *
+   * Must run in the transaction that stores the appointment: it locks the doctor
+   * first, so a second booking waits here until the first one is committed.
+   */
+  private async claimSlot(slot: Slot, t: Transaction, excludeId?: string): Promise<void> {
+    await doctorRepository.lockForBooking(slot.doctorId, t);
+    const conflict = await appointmentRepository.findConflicting(
+      slot.doctorId,
+      slot.date,
+      slot.startTime,
+      slot.endTime,
+      excludeId,
+      t
+    );
+    if (conflict) throw new ConflictError('This time slot is already booked');
+  }
+
   async create(data: CreateAppointmentData): Promise<Appointment> {
-    const { userId, doctorId, appointmentDate, startTime, reasonForVisit } = data;
+    const { userId, doctorId, appointmentDate, reasonForVisit } = data;
 
     // Parallelize independent lookups — patient and doctor don't depend on each other
     const [patient, doctor] = await Promise.all([
@@ -77,34 +152,12 @@ class AppointmentService {
     if (!doctor) throw new NotFoundError('Doctor not found');
     const patientId = patient.id;
 
-    const dayOfWeek = getDayOfWeek(new Date(appointmentDate));
-
-    const availability = await availabilityRepository.findForDay(
-      doctorId,
-      dayOfWeek,
-      appointmentDate
-    );
-    if (!availability) throw new BadRequestError('Doctor is not available on this day');
-
-    const endTime =
-      data.endTime ||
-      addMinutesToTime(startTime, availability.slotDuration || DEFAULT_SLOT_DURATION);
-
-    if (startTime < availability.startTime || endTime > availability.endTime) {
-      throw new BadRequestError(
-        `Doctor's working hours on this day are ${availability.startTime} - ${availability.endTime}`
-      );
-    }
-
-    const conflict = await appointmentRepository.findConflicting(
-      doctorId,
-      appointmentDate,
-      startTime,
-      endTime
-    );
-    if (conflict) throw new ConflictError('This time slot is already booked');
+    const slot = await this.resolveSlot(doctorId, appointmentDate, data.startTime, data.endTime);
+    const { startTime, endTime } = slot;
 
     return sequelize.transaction(async t => {
+      await this.claimSlot(slot, t);
+
       const appointment = await appointmentRepository.create(
         {
           patientId,
@@ -197,27 +250,35 @@ class AppointmentService {
       throw new BadRequestError('Cannot update a cancelled or completed appointment');
     }
 
-    // Conflict check only when date/time is changing
-    if (data.appointmentDate || data.startTime) {
-      const newDate = data.appointmentDate || appointment.appointmentDate;
-      const newStart = data.startTime || appointment.startTime;
-      const newEnd = data.endTime || appointment.endTime;
+    const { appointmentDate, startTime, endTime, status, ...rest } = data;
+    const changes: RepoUpdateData = { ...rest };
 
-      if (!appointment.doctorId) {
-        throw new BadRequestError('Appointment is missing doctor assignment');
-      }
-
-      const conflict = await appointmentRepository.findConflicting(
-        appointment.doctorId,
-        newDate,
-        newStart,
-        newEnd,
-        id
-      );
-      if (conflict) throw new ConflictError('This time slot is already booked');
+    if (status && status !== appointment.status) {
+      this.assertStatusCanBeSet(status, userRole);
+      changes.status = status;
     }
 
-    await appointmentRepository.update(appointment, data);
+    let slot: Slot | undefined;
+    if (appointmentDate || startTime || endTime) {
+      slot = await this.resolveSlot(
+        appointment.doctorId,
+        appointmentDate ?? appointment.appointmentDate,
+        startTime ?? appointment.startTime,
+        endTime,
+        // Moving only the start or the day keeps the length of the visit.
+        timeToMinutes(appointment.endTime) - timeToMinutes(appointment.startTime)
+      );
+      changes.appointmentDate = slot.date;
+      changes.startTime = slot.startTime;
+      changes.endTime = slot.endTime;
+    }
+
+    await sequelize.transaction(async t => {
+      if (slot) {
+        await this.claimSlot(slot, t, id);
+      }
+      await appointmentRepository.update(appointment, changes, t);
+    });
 
     logger.info(`Appointment updated: ${appointment.id}`);
     return this.getById(id);
@@ -237,6 +298,9 @@ class AppointmentService {
     }
     if (appointment.status === AppointmentStatus.COMPLETED) {
       throw new BadRequestError('Cannot cancel a completed appointment');
+    }
+    if (appointment.status === AppointmentStatus.NO_SHOW) {
+      throw new BadRequestError('Cannot cancel a missed appointment');
     }
 
     return sequelize.transaction(async t => {
@@ -381,6 +445,9 @@ class AppointmentService {
     const booked = await appointmentRepository.findBookedByDoctorAndDate(doctorId, date);
 
     return allSlots.filter(slot => {
+      if (hasSlotStarted(date, timeToMinutes(slot))) {
+        return false;
+      }
       const slotEnd = addMinutesToTime(slot, availability.slotDuration);
       return !booked.some(apt => doTimesOverlap(slot, slotEnd, apt.startTime, apt.endTime));
     });
@@ -416,6 +483,20 @@ class AppointmentService {
     return counts;
   }
 
+
+  /**
+   * Confirming, completing and cancelling have their own endpoints, which check
+   * who may do it, store the medical record and notify the other side. The
+   * generic update may only mark a missed visit, and only for staff.
+   */
+  private assertStatusCanBeSet(status: AppointmentStatus, userRole: UserRole): void {
+    if (userRole === UserRole.PATIENT) {
+      throw new ForbiddenError('Patients cannot change the status of an appointment');
+    }
+    if (status !== AppointmentStatus.NO_SHOW) {
+      throw new BadRequestError('Use the confirm, complete or cancel action to change the status');
+    }
+  }
 
   private async checkAppointmentAccess(
     appointment: Appointment,

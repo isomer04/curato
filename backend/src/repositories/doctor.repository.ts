@@ -46,6 +46,20 @@ class DoctorRepository {
     });
   }
 
+  /**
+   * Take a row lock on the doctor until the transaction ends.
+   *
+   * Bookings for one doctor then run one after the other, so two of them can't
+   * both pass the overlap check before either is stored.
+   */
+  async lockForBooking(id: string, transaction: Transaction): Promise<void> {
+    await Doctor.findByPk(id, {
+      attributes: ['id'],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+  }
+
   async findByUserId(userId: string, options: { withUser?: boolean } = {}): Promise<Doctor | null> {
     const include = options.withUser ? [{ model: User, as: 'user' }] : [];
     return Doctor.findOne({ where: { userId }, include });

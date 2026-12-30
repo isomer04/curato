@@ -70,7 +70,8 @@ class AppointmentRepository {
     appointmentDate: string,
     startTime: string,
     endTime: string,
-    excludeId?: string
+    excludeId?: string,
+    transaction?: Transaction
   ): Promise<Appointment | null> {
     const where: WhereOptions<Appointment> = {
       doctorId,
@@ -83,7 +84,7 @@ class AppointmentRepository {
       (where as Record<string, unknown>)['id'] = { [Op.ne]: excludeId };
     }
 
-    return Appointment.findOne({ where });
+    return Appointment.findOne({ where, transaction });
   }
 
   /**

@@ -37,6 +37,9 @@ export interface EnvConfig {
   // Frontend
   frontendUrl: string;
 
+  // Clinic
+  clinicTimezone: string;
+
   // Rate Limiting
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
@@ -104,6 +107,9 @@ export const env: EnvConfig = {
 
   // Frontend
   frontendUrl: getEnvVar('FRONTEND_URL', 'http://localhost:4200'),
+
+  // Clinic — IANA zone of the appointment times, e.g. America/New_York
+  clinicTimezone: getEnvVar('CLINIC_TIMEZONE', ''),
 
   // Rate Limiting (defaults mirror config/constants.ts)
   rateLimitWindowMs: getEnvVarAsNumber('RATE_LIMIT_WINDOW_MS', RATE_LIMIT_WINDOW_MS),

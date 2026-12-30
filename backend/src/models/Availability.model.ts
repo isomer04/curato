@@ -6,6 +6,7 @@ import {
     CreationOptional,
     ForeignKey,
     NonAttribute,
+    literal,
 } from 'sequelize';
 import { sequelize } from '../config/database';
 import { DayOfWeek } from '../types/constants';
@@ -41,7 +42,8 @@ export class DoctorAvailability extends Model<
         let currentMinutes = startHour * 60 + startMinute;
         const endMinutes = endHour * 60 + endMinute;
 
-        while (currentMinutes < endMinutes) {
+        // The last slot must end within working hours, or booking it is refused.
+        while (currentMinutes + this.slotDuration <= endMinutes) {
             const hours = Math.floor(currentMinutes / 60);
             const minutes = currentMinutes % 60;
             slots.push(`${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`);
@@ -129,10 +131,20 @@ DoctorAvailability.init(
                 name: 'idx_avail_doctor_day_active',
                 fields: ['doctor_id', 'day_of_week', 'is_active'],
             },
+            // The last key part is NULL for replaced and deleted rows, so that a
+            // schedule can be saved again on the same day (NULLs never collide).
             {
-                name: 'uq_avail_doctor_day_start_from',
+                name: 'uq_avail_doctor_day_start_from_live',
                 unique: true,
-                fields: ['doctor_id', 'day_of_week', 'start_time', 'effective_from'],
+                fields: [
+                    'doctor_id',
+                    'day_of_week',
+                    'start_time',
+                    'effective_from',
+                    literal(
+                        '(CASE WHEN is_active = 0 OR deleted_at IS NOT NULL THEN NULL ELSE 1 END)'
+                    ),
+                ] as string[],
             },
         ],
         validate: {

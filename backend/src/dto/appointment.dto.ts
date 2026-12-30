@@ -1,70 +1,45 @@
 import { z } from 'zod';
 import { AppointmentStatus } from '../types/constants';
+import { MAX_BOOKING_DAYS_AHEAD } from '../config/constants';
 import { trimmedString, trimmedText } from '../utils/zod.util';
+import { addDays, isDateOnly, toDateOnly } from '../utils/date.util';
+import { clinicToday } from '../utils/clinic-time.util';
 
+
+const BOOKING_WINDOW_MESSAGE = `Cannot book appointments more than ${MAX_BOOKING_DAYS_AHEAD} days in advance`;
+
+/** A bookable day: a real calendar date from today up to the booking window. */
+const bookingDate = z
+  .string()
+  .refine(isDateOnly, { message: 'Please provide a valid date in YYYY-MM-DD format' })
+  .refine(val => val >= clinicToday(), { message: 'Appointment date cannot be in the past' })
+  .refine(
+    val => val <= toDateOnly(addDays(new Date(`${clinicToday()}T00:00:00.000Z`), MAX_BOOKING_DAYS_AHEAD)),
+    { message: BOOKING_WINDOW_MESSAGE }
+  );
+
+const timeOfDay = (label: string): z.ZodString =>
+  trimmedString().regex(/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/, `${label} must be in HH:MM format`);
+
+const reasonForVisit = trimmedText()
+  .min(10, 'Reason for visit must be between 10 and 1000 characters')
+  .max(1000, 'Reason for visit must be between 10 and 1000 characters');
 
 export const CreateAppointmentBodySchema = z.strictObject({
   doctorId: z.uuid('Doctor ID must be a valid UUID'),
-  appointmentDate: z
-    .string()
-    .refine(val => !isNaN(Date.parse(val)), { message: 'Please provide a valid date' })
-    .refine(
-      val => {
-        const [year, month, day] = val.split('-');
-        const appointmentDate = new Date(Number(year), Number(month) - 1, Number(day));
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return appointmentDate >= today;
-      },
-      { message: 'Appointment date cannot be in the past' }
-    )
-    .refine(
-      val => {
-        const [year, month, day] = val.split('-');
-        const appointmentDate = new Date(Number(year), Number(month) - 1, Number(day));
-        const maxDate = new Date();
-        maxDate.setDate(maxDate.getDate() + 90);
-        return appointmentDate <= maxDate;
-      },
-      { message: 'Cannot book appointments more than 90 days in advance' }
-    ),
-  startTime: trimmedString()
-    .regex(/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/, 'Start time must be in HH:MM format'),
-  endTime: trimmedString()
-    .regex(/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/, 'End time must be in HH:MM format')
-    .optional(),
-  reasonForVisit: trimmedText()
-    .min(10, 'Reason for visit must be between 10 and 1000 characters')
-    .max(1000, 'Reason for visit must be between 10 and 1000 characters'),
+  appointmentDate: bookingDate,
+  startTime: timeOfDay('Start time'),
+  endTime: timeOfDay('End time').optional(),
+  reasonForVisit,
 });
 
 export type CreateAppointmentBody = z.infer<typeof CreateAppointmentBodySchema>;
 
 export const UpdateAppointmentBodySchema = z.strictObject({
-  appointmentDate: z
-    .string()
-    .refine(val => !isNaN(Date.parse(val)), { message: 'Please provide a valid date' })
-    .refine(
-      val => {
-        const [year, month, day] = val.split('-');
-        const appointmentDate = new Date(Number(year), Number(month) - 1, Number(day));
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return appointmentDate >= today;
-      },
-      { message: 'Appointment date cannot be in the past' }
-    )
-    .optional(),
-  startTime: trimmedString()
-    .regex(/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/, 'Start time must be in HH:MM format')
-    .optional(),
-  endTime: trimmedString()
-    .regex(/^([01]?[0-9]|2[0-3]):[0-5][0-9]$/, 'End time must be in HH:MM format')
-    .optional(),
-  reasonForVisit: trimmedText()
-    .min(10, 'Reason for visit must be between 10 and 1000 characters')
-    .max(1000, 'Reason for visit must be between 10 and 1000 characters')
-    .optional(),
+  appointmentDate: bookingDate.optional(),
+  startTime: timeOfDay('Start time').optional(),
+  endTime: timeOfDay('End time').optional(),
+  reasonForVisit: reasonForVisit.optional(),
   status: z
     .nativeEnum(AppointmentStatus, {
       message: `Status must be one of: ${Object.values(AppointmentStatus).join(', ')}`,

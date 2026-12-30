@@ -6,6 +6,7 @@ import {
   CreationOptional,
   ForeignKey,
   NonAttribute,
+  literal,
 } from 'sequelize';
 import { sequelize } from '../config/database';
 import { AppointmentStatus } from '../types/constants';
@@ -13,6 +14,7 @@ import { Patient } from './Patient.model';
 import { Doctor } from './Doctor.model';
 import { User } from './User.model';
 import { timeToMinutes } from '../utils/date.util';
+import { clinicToday } from '../utils/clinic-time.util';
 
 export class Appointment extends Model<
   InferAttributes<Appointment>,
@@ -69,8 +71,7 @@ Appointment.init(
         // Appointments must be for a future date
         // Patient.dateOfBirth (which validates the date is in the past).
         isFutureDate(value: string) {
-          const today = new Date().toISOString().split('T')[0];
-          if (value < today) {
+          if (value < clinicToday()) {
             throw new Error('Appointment date must be today or in the future');
           }
         },
@@ -140,13 +141,18 @@ Appointment.init(
       { fields: ['doctor_id'] },
       { fields: ['appointment_date'] },
       { fields: ['status'] },
-      // Composite index for conflict checking
-      // Note: explicit name required (MySQL 64-char limit); no `where` clause
-      // as MySQL does not support partial/conditional indexes.
+      // One live appointment per doctor and start time. MySQL has no partial
+      // indexes, so the last key part is NULL for rows that must not count:
+      // NULLs never collide in a unique index, and a cancelled slot is free again.
       {
-        name: 'uq_appt_doctor_date_start',
+        name: 'uq_appt_doctor_date_start_live',
         unique: true,
-        fields: ['doctor_id', 'appointment_date', 'start_time'],
+        fields: [
+          'doctor_id',
+          'appointment_date',
+          'start_time',
+          literal("(CASE WHEN status = 'cancelled' OR deleted_at IS NOT NULL THEN NULL ELSE 1 END)"),
+        ] as string[],
       },
     ],
     validate: {
