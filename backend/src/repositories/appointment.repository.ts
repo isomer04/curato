@@ -195,6 +195,24 @@ class AppointmentRepository {
     return rows as unknown as Array<{ status: string; count: number }>;
   }
 
+  /** True when the doctor behind `doctorUserId` has, or had, an appointment with the patient. */
+  async existsForDoctorUser(doctorUserId: string, patientId: string): Promise<boolean> {
+    const appointment = await Appointment.findOne({
+      where: { patientId },
+      include: [
+        {
+          model: Doctor,
+          as: 'doctor',
+          where: { userId: doctorUserId },
+          required: true,
+          attributes: [],
+        },
+      ],
+      attributes: ['id'],
+    });
+    return appointment !== null;
+  }
+
   /**
    * Returns true when the given patient user and doctor user share at least one
    * completed appointment.  Used by the messaging layer to enforce the rule that

@@ -8,3 +8,4 @@ export { emailService } from './email.service';
 export { messageService } from './message.service';
 export { insuranceService } from './insurance.service';
 export { doctorService } from './doctor.service';
+export { patientAccessService } from './patient-access.service';

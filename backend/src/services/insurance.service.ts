@@ -4,6 +4,7 @@ import { NotFoundError, ForbiddenError } from '../shared/errors';
 import { logger } from '../config/logger';
 import { patientRepository } from '../repositories/patient.repository';
 import { insuranceRepository } from '../repositories/insurance.repository';
+import { patientAccessService, Requester } from './patient-access.service';
 
 
 export interface CreateInsuranceInput {
@@ -108,10 +109,11 @@ class InsuranceService {
   }
 
   /**
-   * Verify an insurance record — admin/staff action only.
+   * Verify an insurance record — admins, or a doctor who sees this patient.
    */
-  async verify(id: string, input: VerifyInsuranceInput): Promise<Insurance> {
+  async verify(id: string, input: VerifyInsuranceInput, requester: Requester): Promise<Insurance> {
     const insurance = await this.findByIdOrFail(id);
+    await patientAccessService.assertStaffCanAccess(requester, insurance.patientId);
 
     await insuranceRepository.update(insurance, {
       verificationStatus: input.status,
@@ -158,7 +160,7 @@ class InsuranceService {
     return insuranceRepository.findByPatientId(patientId);
   }
 
-  /** Single record by ID — patients are scoped to their own records; doctors/admins see any. */
+  /** Single record by ID — own records for patients, own patients' records for doctors. */
   async getById(id: string, requesterId: string, requesterRole: UserRole): Promise<Insurance> {
     const insurance = await this.findByIdOrFail(id);
     if (requesterRole === UserRole.PATIENT) {
@@ -166,6 +168,11 @@ class InsuranceService {
       if (insurance.patientId !== patientId) {
         throw new ForbiddenError('Not authorized to view this insurance record');
       }
+    } else {
+      await patientAccessService.assertStaffCanAccess(
+        { userId: requesterId, role: requesterRole },
+        insurance.patientId
+      );
     }
     return insurance;
   }
@@ -176,8 +183,9 @@ class InsuranceService {
     return insuranceRepository.findActive(patientId);
   }
 
-  /** All insurance records for a specific patient — admin use. */
-  async getByPatientId(patientId: string): Promise<Insurance[]> {
+  /** All insurance records for a specific patient — admins, or a doctor who sees this patient. */
+  async getByPatientId(patientId: string, requester: Requester): Promise<Insurance[]> {
+    await patientAccessService.assertStaffCanAccess(requester, patientId);
     return insuranceRepository.findByPatientId(patientId);
   }
 
