@@ -15,6 +15,7 @@
  * - Always verify token signature and claims
  * - Implement token revocation for logout/security events
  */
+import { randomUUID } from 'node:crypto';
 import jwt, { SignOptions, JwtPayload as JwtLibPayload } from 'jsonwebtoken';
 import { env } from '../config/env';
 import { JwtPayload } from '../types/express-augment';
@@ -37,6 +38,20 @@ const JWT_ISSUER = 'healthcare-api';
  * Specifies the intended recipient of the token.
  */
 const JWT_AUDIENCE = 'healthcare-web';
+
+/** One login on one device. Rotated refresh tokens keep the same session. */
+export interface RefreshSession {
+  sid: string;
+  /** "Remember me": 7 days (JWT_REFRESH_EXPIRES_IN) instead of 1 day. */
+  persistent: boolean;
+}
+
+export const newRefreshSession = (persistent = true): RefreshSession => ({
+  sid: randomUUID(),
+  persistent,
+});
+
+const SHORT_REFRESH_EXPIRES_IN = '1d';
 
 /**
  * Token pair containing both access and refresh tokens.
@@ -90,14 +105,20 @@ export const generateAccessToken = (userId: string, email: string, role: UserRol
  * @param userId - Unique user identifier
  * @returns Signed JWT refresh token
  */
-export const generateRefreshToken = (userId: string): string => {
+export const generateRefreshToken = (
+  userId: string,
+  session: RefreshSession = newRefreshSession()
+): string => {
   const payload = {
     userId,
     type: 'refresh', // Token type to prevent access token misuse
+    ...session,
+    // Makes every token unique, also two that are issued in the same second
+    jti: randomUUID(),
   };
 
   const options: SignOptions = {
-    expiresIn: jwtRefreshExpiresIn as SignOptions['expiresIn'],
+    expiresIn: (session.persistent ? jwtRefreshExpiresIn : SHORT_REFRESH_EXPIRES_IN) as SignOptions['expiresIn'],
     issuer: JWT_ISSUER,
     audience: JWT_AUDIENCE,
   };
@@ -108,10 +129,12 @@ export const generateRefreshToken = (userId: string): string => {
 /**
  * Generate a short-lived token for MFA verification step.
  */
-export const generateMfaToken = (userId: string): string => {
+export const generateMfaToken = (userId: string, persistent = true): string => {
   const payload = {
     userId,
     type: 'mfa',
+    persistent,
+    jti: randomUUID(),
   };
 
   const options: SignOptions = {
@@ -139,10 +162,15 @@ export const generateMfaToken = (userId: string): string => {
  * res.cookie('refreshToken', tokens.refreshToken, { httpOnly: true });
  * res.json({ accessToken: tokens.accessToken });
  */
-export const generateTokenPair = (userId: string, email: string, role: UserRole): TokenPair => {
+export const generateTokenPair = (
+  userId: string,
+  email: string,
+  role: UserRole,
+  session?: RefreshSession
+): TokenPair => {
   return {
     accessToken: generateAccessToken(userId, email, role),
-    refreshToken: generateRefreshToken(userId),
+    refreshToken: generateRefreshToken(userId, session),
   };
 };
 
@@ -188,19 +216,21 @@ export const verifyAccessToken = (token: string): JwtPayload => {
  * @returns Object containing the user ID
  * @throws Error if token is invalid or expired
  */
-export const verifyRefreshToken = (token: string): { userId: string } => {
+export const verifyRefreshToken = (
+  token: string
+): { userId: string } & Partial<RefreshSession> => {
   try {
     const decoded = jwt.verify(token, jwtRefreshSecret, {
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
-    }) as JwtLibPayload & { userId: string; type: string };
+    }) as JwtLibPayload & { userId: string; type: string } & Partial<RefreshSession>;
 
     // Verify this is actually a refresh token
     if (decoded.type !== 'refresh') {
       throw new Error('Invalid token type');
     }
 
-    return { userId: decoded.userId };
+    return { userId: decoded.userId, sid: decoded.sid, persistent: decoded.persistent };
   } catch {
     throw new Error('Invalid or expired refresh token');
   }
@@ -209,18 +239,18 @@ export const verifyRefreshToken = (token: string): { userId: string } => {
 /**
  * Verify and decode an MFA token.
  */
-export const verifyMfaToken = (token: string): { userId: string } => {
+export const verifyMfaToken = (token: string): { userId: string; persistent?: boolean } => {
   try {
     const decoded = jwt.verify(token, mfaTokenSecret, {
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
-    }) as JwtLibPayload & { userId: string; type: string };
+    }) as JwtLibPayload & { userId: string; type: string; persistent?: boolean };
 
     if (decoded.type !== 'mfa') {
       throw new Error('Invalid token type');
     }
 
-    return { userId: decoded.userId };
+    return { userId: decoded.userId, persistent: decoded.persistent };
   } catch {
     throw new Error('Invalid or expired MFA token');
   }

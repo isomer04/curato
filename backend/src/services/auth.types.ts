@@ -32,9 +32,12 @@ export interface RegisterDoctorData extends RegisterUserData {
 export interface LoginCredentials {
   email: string;
   password: string;
+  rememberMe?: boolean;
 }
 
 export interface AuthResponse {
+  /** Whether the refresh cookie should outlive the day ("Remember me"). */
+  persistent?: boolean;
   user?: SafeUser;
   accessToken?: string;
   refreshToken?: string;
@@ -46,3 +49,7 @@ export interface AuthResponse {
 
 export const hashToken = (token: string): string =>
   crypto.createHash('sha256').update(token).digest('hex');
+
+/** What users.refresh_token holds: which login it belongs to, and a hash of its latest token. */
+export const storedRefreshToken = (token: string, sid?: string): string =>
+  sid ? `${sid}:${hashToken(token)}` : hashToken(token);

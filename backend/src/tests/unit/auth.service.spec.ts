@@ -2,6 +2,9 @@
 
 jest.mock('../../repositories/user.repository', () => ({
   userRepository: {
+    rotateRefreshToken: jest.fn().mockResolvedValue(true),
+    reserveMfaAttempt: jest.fn().mockResolvedValue(true),
+    completeMfaLogin: jest.fn().mockResolvedValue(true),
     findByEmail: jest.fn(),
     findById: jest.fn(),
     create: jest.fn(),
@@ -53,6 +56,7 @@ jest.mock('../../config/database', () => ({
 
 jest.mock('../../utils/jwt.util', () => ({
   generateTokenPair: jest.fn(),
+  newRefreshSession: jest.fn((persistent = true) => ({ sid: 'session-1', persistent })),
   verifyRefreshToken: jest.fn(),
   generateMfaToken: jest.fn(),
   verifyMfaToken: jest.fn(),
@@ -120,6 +124,7 @@ const makeUser = (overrides: Record<string, unknown> = {}) => ({
   mfaEnabled: false,
   mfaSecret: null,
   mfaTempTokenHash: null,
+  mfaLastUsedStep: null,
   refreshToken: null,
   lockoutUntil: null,
   update: jest.fn().mockResolvedValue(undefined),
@@ -566,14 +571,14 @@ describe('AuthService', () => {
       );
     });
 
-    it('throws UnauthorizedError for invalid TOTP token', async () => {
+    it('throws BadRequestError for an invalid setup code', async () => {
       const { verifySync } = require('otplib');
       (verifySync as jest.Mock).mockReturnValueOnce({ valid: false, delta: 0 });
       const mockUser = makeUser({ mfaSecret: 'encrypted-secret' });
       (userRepository.findById as jest.Mock).mockResolvedValue(mockUser);
 
       await expect(authService.verifySetupMfa('user-uuid', '000000')).rejects.toThrow(
-        UnauthorizedError
+        BadRequestError
       );
     });
   });

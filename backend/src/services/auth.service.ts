@@ -27,12 +27,18 @@ class AuthService {
     return sessionService.login(credentials);
   }
 
-  async refreshToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+  async refreshToken(
+    refreshToken: string
+  ): Promise<{ accessToken: string; refreshToken: string; persistent: boolean }> {
     return sessionService.refreshToken(refreshToken);
   }
 
   async logout(userId: string): Promise<void> {
     return sessionService.logout(userId);
+  }
+
+  async logoutWithRefreshToken(refreshToken: string): Promise<void> {
+    return sessionService.logoutWithRefreshToken(refreshToken);
   }
 
   async changePassword(

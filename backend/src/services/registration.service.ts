@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Transaction } from 'sequelize';
 import { UserRole } from '../types/constants';
-import { generateTokenPair } from '../utils/jwt.util';
+import { generateTokenPair, newRefreshSession } from '../utils/jwt.util';
 import { logger } from '../config/logger';
 import { sequelize } from '../config/database';
 import { BadRequestError, ConflictError } from '../shared/errors';
@@ -13,6 +13,7 @@ import {
   RegisterDoctorData,
   AuthResponse,
   hashToken,
+  storedRefreshToken,
 } from './auth.types';
 import { emailService } from './email.service';
 import { toDateOnly } from '../utils/date.util';
@@ -71,8 +72,13 @@ class RegistrationService {
         return { user: user.toSafeObject(), pendingApproval: true };
       }
 
-      const tokens = generateTokenPair(user.id, user.email, user.role);
-      await userRepository.update(user, { refreshToken: hashToken(tokens.refreshToken) }, t);
+      const session = newRefreshSession();
+      const tokens = generateTokenPair(user.id, user.email, user.role, session);
+      await userRepository.update(
+        user,
+        { refreshToken: storedRefreshToken(tokens.refreshToken, session.sid) },
+        t
+      );
 
       return {
         user: user.toSafeObject(),

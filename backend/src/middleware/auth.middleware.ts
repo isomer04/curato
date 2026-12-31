@@ -47,8 +47,9 @@ export const authMiddleware = async (
       // Attach user info to request
       req.user = {
         userId: decoded.userId,
-        email: decoded.email,
-        role: decoded.role,
+        // From the database: the token may be older than the last role change
+        email: user.email,
+        role: user.role,
       };
 
       next();

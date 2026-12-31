@@ -5,6 +5,7 @@ import {
   InferAttributes,
   Transaction,
   fn,
+  literal,
   col,
 } from 'sequelize';
 import { User, Doctor, Patient } from '../models';
@@ -47,6 +48,7 @@ export type UserUpdateData = {
   mfaEnabled?: boolean;
   mfaSecret?: string | null;
   mfaTempTokenHash?: string | null;
+  mfaLastUsedStep?: number | null;
   password?: string;
   // Password-reset flow
   passwordResetTokenHash?: string | null;
@@ -155,6 +157,42 @@ class UserRepository {
   ): Promise<User> {
     // UserUpdateData is a strict subset of InferAttributes<User>, so this cast is safe
     return user.update(data as Partial<InferAttributes<User>>, { transaction, hooks: false });
+  }
+
+  /** Swap the stored refresh token. False when another request has replaced it already. */
+  async rotateRefreshToken(id: string, from: string, to: string): Promise<boolean> {
+    const [changed] = await User.update(
+      { refreshToken: to },
+      { where: { id, refreshToken: from } }
+    );
+    return changed === 1;
+  }
+
+  /**
+   * Count one MFA attempt before the code is checked. False when the login
+   * session is over or no attempts are left. One statement, so that parallel
+   * requests can't get more attempts than allowed.
+   */
+  async reserveMfaAttempt(id: string, tempTokenHash: string, max: number): Promise<boolean> {
+    const [changed] = await User.update(
+      { loginAttempts: literal('login_attempts + 1') as unknown as number },
+      { where: { id, mfaTempTokenHash: tempTokenHash, loginAttempts: { [Op.lt]: max } } }
+    );
+    return changed === 1;
+  }
+
+  /** End the MFA login session. False when another request has used it already. */
+  async completeMfaLogin(id: string, tempTokenHash: string, timeStep: number): Promise<boolean> {
+    const [changed] = await User.update(
+      {
+        mfaTempTokenHash: null,
+        mfaLastUsedStep: timeStep,
+        loginAttempts: 0,
+        lockoutUntil: null,
+      },
+      { where: { id, mfaTempTokenHash: tempTokenHash } }
+    );
+    return changed === 1;
   }
 
   async count(where?: WhereOptions<InferAttributes<User>>): Promise<number> {
