@@ -11,9 +11,14 @@ import {
   Insurance,
   Message,
 } from '../src/models';
+import { env } from '../src/config/env';
+import { assertSeedAllowed } from '../src/utils/seed-guard.util';
 import { runDemoSeed } from './demo-seed';
 
 const DEMO_EMAIL_PATTERN = 'demo.%@infinitesevens.com';
+// The accounts behind the "Try demo accounts" buttons (seed-demo-accounts.ts). They
+// stay, but what they booked with or wrote to the demo users above is demo data.
+const DEMO_BUTTON_EMAILS = ['patient@test.com', 'doctor@test.com', 'admin@test.com'];
 
 const resetDemoData = async (): Promise<void> => {
   console.log('[demo-seed-reset] Locating existing demo users...');
@@ -56,6 +61,42 @@ const resetDemoData = async (): Promise<void> => {
       paranoid: false,
     });
     const demoAppointmentIds = demoAppointments.map((a) => a.id);
+
+    const buttonUsers = await User.findAll({
+      where: { email: { [Op.in]: DEMO_BUTTON_EMAILS } },
+      attributes: ['id'],
+    });
+    const knownUserIds = [...demoUserIds, ...buttonUsers.map((u) => u.id)];
+    const profilesOf = { where: { userId: { [Op.in]: knownUserIds } }, attributes: ['id'], paranoid: false };
+    const knownPatientIds = (await Patient.findAll(profilesOf)).map((p) => p.id);
+    const knownDoctorIds = (await Doctor.findAll(profilesOf)).map((d) => d.id);
+
+    // Visits and messages between demo users and other people are not demo data
+    const sharedVisits = await Appointment.count({
+      where: {
+        id: { [Op.in]: demoAppointmentIds },
+        [Op.or]: [
+          { patientId: { [Op.notIn]: knownPatientIds } },
+          { doctorId: { [Op.notIn]: knownDoctorIds } },
+        ],
+      },
+      paranoid: false,
+    });
+    const sharedMessages = await Message.count({
+      where: {
+        [Op.or]: [
+          { senderId: { [Op.in]: demoUserIds }, receiverId: { [Op.notIn]: knownUserIds } },
+          { receiverId: { [Op.in]: demoUserIds }, senderId: { [Op.notIn]: knownUserIds } },
+        ],
+      },
+      paranoid: false,
+    });
+    if (sharedVisits + sharedMessages > 0 && process.env['DELETE_SHARED_DATA'] !== 'true') {
+      throw new Error(
+        `Stopped: ${sharedVisits} visit(s) and ${sharedMessages} message(s) also belong to users ` +
+          'who are not demo accounts. Set DELETE_SHARED_DATA=true to delete them for good.'
+      );
+    }
 
     // Delete in dependency order (children before parents)
 
@@ -107,7 +148,7 @@ const resetDemoData = async (): Promise<void> => {
     if (demoDoctorIds.length > 0) {
       await DoctorAvailability.destroy({
         where: { doctorId: { [Op.in]: demoDoctorIds } },
-        force: false, // non-paranoid model
+        force: true, // hard-delete: paranoid model
       });
       console.log('[demo-seed-reset] Doctor availability deleted.');
     }
@@ -144,6 +185,7 @@ const resetDemoData = async (): Promise<void> => {
 
 const main = async (): Promise<void> => {
   try {
+    assertSeedAllowed('ALLOW_DEMO_SEED', env);
     initializeAssociations();
     await sequelize.authenticate();
     await resetDemoData();

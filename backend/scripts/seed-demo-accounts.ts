@@ -1,3 +1,5 @@
+import { env } from '../src/config/env';
+import { assertSeedAllowed } from '../src/utils/seed-guard.util';
 import { sequelize } from '../src/config/database';
 import { initializeAssociations, User, Doctor, Patient } from '../src/models';
 import { UserRole, Gender } from '../src/types/constants';
@@ -16,6 +18,7 @@ import { UserRole, Gender } from '../src/types/constants';
 const DEMO_PASSWORD = 'Password123!';
 
 const seedDemoAccounts = async (): Promise<void> => {
+  assertSeedAllowed('ALLOW_DEMO_SEED', env);
   initializeAssociations();
 
   // ----------------------------------------------------------------------- Admin
@@ -83,7 +86,7 @@ const seedDemoAccounts = async (): Promise<void> => {
     where: { userId: patientUser.id },
     defaults: {
       userId: patientUser.id,
-      dateOfBirth: new Date('1990-01-01'),
+      dateOfBirth: '1990-01-01',
       gender: Gender.FEMALE,
       bloodGroup: 'A+',
       emergencyContactName: 'John Smith',

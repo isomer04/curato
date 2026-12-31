@@ -2,6 +2,12 @@ import PDFDocument from 'pdfkit';
 import { MedicalRecord, Prescription, LabResult } from '../models';
 import { medicalRecordRepository } from '../repositories/medical-record.repository';
 
+/** Quote a value when needed, and keep spreadsheets from running it as a formula. */
+const toCsvCell = (value: string): string => {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\r\n']/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
 class MedicalRecordService {
   async findAllByPatientId(
     patientId: string,
@@ -48,8 +54,10 @@ class MedicalRecordService {
         record.diagnosis || '',
         labResultsSummary,
         prescriptionsSummary,
-        `"${(record.notes || '').replace(/"/g, '""')}"`,
-      ].join(',');
+        record.notes || '',
+      ]
+        .map(toCsvCell)
+        .join(',');
     });
 
     return [headers.join(','), ...rows].join('\n');

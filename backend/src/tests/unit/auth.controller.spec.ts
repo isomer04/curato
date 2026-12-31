@@ -148,16 +148,22 @@ describe('Auth Controller', () => {
       licenseNumber: 'MD-12345',
     };
 
-    it('happy path — calls authService.registerDoctor, sets cookie, returns 201', async () => {
-      (authService.registerDoctor as jest.Mock).mockResolvedValue(TOKENS);
+    it('returns 201 without a session, because the doctor needs admin approval first', async () => {
+      (authService.registerDoctor as jest.Mock).mockResolvedValue({
+        user: { id: 'user-uuid' },
+        pendingApproval: true,
+      });
       const req = mockReq({ body });
       const res = mockRes();
 
       await authController.registerDoctor(req, res, mockNext);
 
       expect(authService.registerDoctor).toHaveBeenCalled();
-      expect(setRefreshTokenCookie).toHaveBeenCalledWith(res, TOKENS.refreshToken);
+      expect(setRefreshTokenCookie).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { user: { id: 'user-uuid' }, pendingApproval: true } })
+      );
     });
   });
 
@@ -206,14 +212,14 @@ describe('Auth Controller', () => {
 
   describe('verifyMfaLogin', () => {
     it('happy path — sets cookie and returns 200', async () => {
-      (authService.verifyMfaLogin as jest.Mock).mockResolvedValue(TOKENS);
+      (authService.verifyMfaLogin as jest.Mock).mockResolvedValue({ ...TOKENS, persistent: false });
       const req = mockReq({ body: { tempToken: 'temp-token', token: '123456' } });
       const res = mockRes();
 
       await authController.verifyMfaLogin(req, res, mockNext);
 
       expect(authService.verifyMfaLogin).toHaveBeenCalledWith('temp-token', '123456');
-      expect(setRefreshTokenCookie).toHaveBeenCalledWith(res, TOKENS.refreshToken);
+      expect(setRefreshTokenCookie).toHaveBeenCalledWith(res, TOKENS.refreshToken, false);
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
@@ -248,7 +254,7 @@ describe('Auth Controller', () => {
 
   describe('refreshToken', () => {
     it('happy path — reads cookie, rotates token, returns new accessToken', async () => {
-      const newTokens = { accessToken: 'new-acc', refreshToken: 'new-ref' };
+      const newTokens = { accessToken: 'new-acc', refreshToken: 'new-ref', persistent: false };
       (authService.refreshToken as jest.Mock).mockResolvedValue(newTokens);
       const req = mockReq({ cookies: { refreshToken: 'old-ref-token' } });
       const res = mockRes();
@@ -256,7 +262,7 @@ describe('Auth Controller', () => {
       await authController.refreshToken(req, res, mockNext);
 
       expect(authService.refreshToken).toHaveBeenCalledWith('old-ref-token');
-      expect(setRefreshTokenCookie).toHaveBeenCalledWith(res, 'new-ref');
+      expect(setRefreshTokenCookie).toHaveBeenCalledWith(res, 'new-ref', false);
       expect(res.status).toHaveBeenCalledWith(200);
     });
 

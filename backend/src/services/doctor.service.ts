@@ -29,7 +29,8 @@ class DoctorService {
 
   async getDoctorById(id: string): Promise<Doctor> {
     const doctor = await doctorRepository.findById(id, { withUser: true });
-    if (!doctor) throw new NotFoundError('Doctor not found');
+    // This feeds a public endpoint, so a doctor under review is not shown.
+    if (!doctor || doctor.isApproved === false) throw new NotFoundError('Doctor not found');
     return doctor;
   }
 

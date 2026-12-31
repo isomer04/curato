@@ -23,6 +23,7 @@ jest.mock('../../repositories/doctor.repository', () => ({
   doctorRepository: {
     findById: jest.fn(),
     findByUserId: jest.fn(),
+    lockForBooking: jest.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -211,6 +212,52 @@ describe('AppointmentService', () => {
       (appointmentRepository.findConflicting as jest.Mock).mockResolvedValue(null);
 
       await expect(appointmentService.create(createInput)).rejects.toThrow(BadRequestError);
+    });
+
+    it('create — first slot of the day — is accepted when the database returns HH:MM:SS', async () => {
+      (patientRepository.findByUserId as jest.Mock).mockResolvedValue(makePatient());
+      (doctorRepository.findById as jest.Mock).mockResolvedValue(makeDoctor());
+      (availabilityRepository.findForDay as jest.Mock).mockResolvedValue(
+        makeAvailability({ startTime: '09:00:00', endTime: '17:00:00' })
+      );
+      (appointmentRepository.findConflicting as jest.Mock).mockResolvedValue(null);
+      (appointmentRepository.create as jest.Mock).mockResolvedValue(makeAppointment());
+
+      await appointmentService.create(createInput);
+      await appointmentService.create({ ...createInput, startTime: '9:30' });
+      await expect(
+        appointmentService.create({ ...createInput, startTime: '8:30' })
+      ).rejects.toThrow('09:00 - 17:00');
+
+      const [[first], [second]] = (appointmentRepository.create as jest.Mock).mock.calls;
+      expect(first).toMatchObject({ startTime: '09:00', endTime: '09:30' });
+      expect(second).toMatchObject({ startTime: '09:30', endTime: '10:00' });
+    });
+
+    it('create — visit that would run past midnight — throws BadRequestError', async () => {
+      (availabilityRepository.findForDay as jest.Mock).mockResolvedValue(
+        makeAvailability({ endTime: '23:59:00' })
+      );
+      await expect(
+        appointmentService.create({ ...createInput, startTime: '23:50' })
+      ).rejects.toThrow(BadRequestError);
+    });
+
+    it('create — checks for conflicts only after it holds the lock on the doctor', async () => {
+      (availabilityRepository.findForDay as jest.Mock).mockResolvedValue(makeAvailability());
+      const order: string[] = [];
+      (doctorRepository.lockForBooking as jest.Mock).mockImplementationOnce(() => {
+        order.push('lock');
+        return Promise.resolve();
+      });
+      (appointmentRepository.findConflicting as jest.Mock).mockImplementationOnce(() => {
+        order.push('check');
+        return Promise.resolve(null);
+      });
+
+      await appointmentService.create(createInput);
+
+      expect(order).toEqual(['lock', 'check']);
     });
 
     it('create — slot already booked — throws ConflictError', async () => {
@@ -402,7 +449,90 @@ describe('AppointmentService', () => {
   });
 
 
+  describe('update — rescheduling', () => {
+    const move = (data: object, role: UserRole = UserRole.PATIENT) =>
+      appointmentService.update(
+        'appt-1',
+        data,
+        role === UserRole.PATIENT ? 'user-1' : 'user-2',
+        role
+      );
+
+    beforeEach(() => {
+      (appointmentRepository.findById as jest.Mock).mockResolvedValue(
+        makeAppointment({ appointmentDate: '2025-08-01', startTime: '09:00:00', endTime: '09:45:00' })
+      );
+      (patientRepository.findByUserId as jest.Mock).mockResolvedValue(makePatient());
+      (doctorRepository.findByUserId as jest.Mock).mockResolvedValue(makeDoctor());
+      (availabilityRepository.findForDay as jest.Mock).mockResolvedValue(
+        makeAvailability({ startTime: '08:00:00', endTime: '17:00:00' })
+      );
+      (appointmentRepository.findConflicting as jest.Mock).mockResolvedValue(null);
+    });
+
+    it('moves the end along with the start', async () => {
+      await move({ startTime: '14:00' });
+
+      expect(appointmentRepository.findConflicting).toHaveBeenCalledWith(
+        'doctor-1',
+        '2025-08-01',
+        '14:00',
+        '14:45',
+        'appt-1',
+        expect.anything()
+      );
+      expect(appointmentRepository.update).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ startTime: '14:00', endTime: '14:45' }),
+        expect.anything()
+      );
+    });
+
+    it('checks for conflicts when only the end changes', async () => {
+      (appointmentRepository.findConflicting as jest.Mock).mockResolvedValue(makeAppointment());
+      await expect(move({ endTime: '11:00' })).rejects.toThrow(ConflictError);
+      expect(appointmentRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a time outside working hours and a day without availability', async () => {
+      await expect(move({ startTime: '03:00' })).rejects.toThrow('08:00 - 17:00');
+
+      (availabilityRepository.findForDay as jest.Mock).mockResolvedValue(null);
+      await expect(move({ appointmentDate: '2025-08-03' })).rejects.toThrow(/not available/);
+    });
+
+    it('does not let a patient change the status', async () => {
+      await expect(move({ status: AppointmentStatus.COMPLETED })).rejects.toThrow(ForbiddenError);
+      expect(appointmentRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('lets a doctor mark a missed visit, but not skip the other actions', async () => {
+      await move({ status: AppointmentStatus.NO_SHOW }, UserRole.DOCTOR);
+      expect(appointmentRepository.update).toHaveBeenCalledWith(
+        expect.anything(),
+        { status: AppointmentStatus.NO_SHOW },
+        expect.anything()
+      );
+
+      await expect(
+        move({ status: AppointmentStatus.COMPLETED }, UserRole.DOCTOR)
+      ).rejects.toThrow(BadRequestError);
+    });
+  });
+
+
   describe('cancel', () => {
+    it('does not turn a missed visit into a cancelled one', async () => {
+      (appointmentRepository.findById as jest.Mock).mockResolvedValue(
+        makeAppointment({ status: AppointmentStatus.NO_SHOW })
+      );
+      (patientRepository.findByUserId as jest.Mock).mockResolvedValue(makePatient());
+
+      await expect(
+        appointmentService.cancel('appt-1', 'reason', 'user-1', UserRole.PATIENT)
+      ).rejects.toThrow(BadRequestError);
+    });
+
     it('cancels a scheduled appointment and sends notification', async () => {
       const appt = makeAppointment();
       (appointmentRepository.findById as jest.Mock).mockResolvedValue(appt);
@@ -695,8 +825,8 @@ describe('AppointmentService', () => {
     });
   });
 
-  describe('update — branch coverage for appointmentDate conversion', () => {
-    it('converts appointmentDate string to Date when provided', async () => {
+  describe('update — appointmentDate is stored as given', () => {
+    it('passes appointmentDate on as a plain date string', async () => {
       const appt = makeAppointment();
       const updated = makeAppointment({ appointmentDate: new Date('2025-09-15') });
       (appointmentRepository.findById as jest.Mock)
@@ -715,7 +845,8 @@ describe('AppointmentService', () => {
       expect(result).toBeDefined();
       expect(appointmentRepository.update).toHaveBeenCalledWith(
         appt,
-        expect.objectContaining({ appointmentDate: expect.any(Date) })
+        expect.objectContaining({ appointmentDate: '2025-09-15' }),
+        expect.anything()
       );
     });
   });

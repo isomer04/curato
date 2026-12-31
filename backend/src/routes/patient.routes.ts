@@ -3,6 +3,13 @@ import * as patientController from '../controllers/patient.controller';
 import { authMiddleware } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { requirePatient, requireDoctorOrAdmin } from '../middleware/role.middleware';
+import {
+  createPhiAuditMiddleware,
+  PhiAction,
+  PhiResourceType,
+} from '../middleware/phi-audit.middleware';
+import { resolveOwnPatientId } from './phi-patient.resolvers';
+import { idParamValidation } from '../dto/common.dto';
 import { patientProfileValidation } from '../dto/auth.dto';
 
 const router = Router();
@@ -15,7 +22,16 @@ router.use(authMiddleware);
  * @desc    Get current patient profile
  * @access  Private (Patient)
  */
-router.get('/me', requirePatient, patientController.getMyProfile);
+router.get(
+  '/me',
+  createPhiAuditMiddleware({
+    action: PhiAction.VIEW_PATIENT_PROFILE,
+    resourceType: PhiResourceType.PATIENT_PROFILE,
+    resolvePatientId: resolveOwnPatientId,
+  }),
+  requirePatient,
+  patientController.getMyProfile
+);
 
 /**
  * @route   PUT /api/v1/patients/profile
@@ -24,6 +40,11 @@ router.get('/me', requirePatient, patientController.getMyProfile);
  */
 router.put(
   '/profile',
+  createPhiAuditMiddleware({
+    action: PhiAction.UPDATE_PATIENT_PROFILE,
+    resourceType: PhiResourceType.PATIENT_PROFILE,
+    resolvePatientId: resolveOwnPatientId,
+  }),
   requirePatient,
   validate(patientProfileValidation),
   patientController.updatePatientProfile
@@ -36,6 +57,12 @@ router.put(
  */
 router.get(
   '/:id',
+  validate(idParamValidation),
+  createPhiAuditMiddleware({
+    action: PhiAction.VIEW_PATIENT_PROFILE,
+    resourceType: PhiResourceType.PATIENT_PROFILE,
+    resolvePatientId: req => Promise.resolve(req.params['id']),
+  }),
   requireDoctorOrAdmin,
   patientController.getPatientProfile
 );

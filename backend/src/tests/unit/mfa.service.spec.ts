@@ -1,6 +1,9 @@
 
 jest.mock('../../repositories/user.repository', () => ({
   userRepository: {
+    rotateRefreshToken: jest.fn().mockResolvedValue(true),
+    reserveMfaAttempt: jest.fn().mockResolvedValue(true),
+    completeMfaLogin: jest.fn().mockResolvedValue(true),
     findById: jest.fn(),
     update: jest.fn().mockResolvedValue(undefined),
   },
@@ -23,6 +26,7 @@ jest.mock('qrcode', () => ({
 jest.mock('../../utils/jwt.util', () => ({
   verifyMfaToken: jest.fn(),
   generateTokenPair: jest.fn(),
+  newRefreshSession: jest.fn((persistent = true) => ({ sid: 'session-1', persistent })),
 }));
 
 jest.mock('../../utils/crypto.util', () => ({
@@ -55,6 +59,9 @@ const makeUser = (overrides: Record<string, unknown> = {}) => ({
   mfaEnabled: false,
   mfaSecret: null,
   mfaTempTokenHash: null,
+  mfaLastUsedStep: null,
+  isActive: true,
+  isLocked: jest.fn().mockReturnValue(false),
   update: jest.fn().mockResolvedValue(undefined),
   toSafeObject: jest.fn().mockReturnValue({ id: 'user-uuid', email: 'test@example.com' }),
   ...overrides,
@@ -65,7 +72,7 @@ describe('MfaService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (generateTokenPair as jest.Mock).mockReturnValue(TOKENS);
-    (verifySync as jest.Mock).mockReturnValue({ valid: true, delta: 0 });
+    (verifySync as jest.Mock).mockReturnValue({ valid: true, delta: 0, timeStep: 1000 });
   });
 
 
@@ -90,6 +97,12 @@ describe('MfaService', () => {
         user,
         expect.objectContaining({ mfaSecret: 'v1:encrypted-secret' })
       );
+    });
+
+    it('keeps the secret of an account that already uses MFA', async () => {
+      (userRepository.findById as jest.Mock).mockResolvedValue(makeUser({ mfaEnabled: true }));
+      await expect(mfaService.setupMfa('user-uuid')).rejects.toThrow('already enabled');
+      expect(userRepository.update).not.toHaveBeenCalled();
     });
 
     it('throws NotFoundError when user not found', async () => {
@@ -119,7 +132,10 @@ describe('MfaService', () => {
 
       await mfaService.verifySetupMfa('user-uuid', '123456');
 
-      expect(userRepository.update).toHaveBeenCalledWith(user, { mfaEnabled: true });
+      expect(userRepository.update).toHaveBeenCalledWith(user, {
+        mfaEnabled: true,
+        mfaLastUsedStep: 1000,
+      });
     });
 
     it('throws BadRequestError when mfaSecret is not set (setup not started)', async () => {
@@ -139,13 +155,13 @@ describe('MfaService', () => {
       );
     });
 
-    it('throws UnauthorizedError for invalid TOTP token', async () => {
+    it('throws BadRequestError for an invalid code, because the session itself is fine', async () => {
       (verifySync as jest.Mock).mockReturnValue({ valid: false, delta: null });
       const user = makeUser({ mfaSecret: 'v1:encrypted-secret' });
       (userRepository.findById as jest.Mock).mockResolvedValue(user);
 
       await expect(mfaService.verifySetupMfa('user-uuid', '000000')).rejects.toThrow(
-        UnauthorizedError
+        BadRequestError
       );
     });
 
@@ -206,8 +222,11 @@ describe('MfaService', () => {
 
       await mfaService.verifyMfaLogin(tempToken, '123456');
 
-      // First call clears tempToken, second stores refreshToken hash
-      expect(userRepository.update).toHaveBeenCalledWith(user, { mfaTempTokenHash: null });
+      expect(userRepository.completeMfaLogin).toHaveBeenCalledWith(
+        'user-uuid',
+        hashToken(tempToken),
+        1000
+      );
     });
 
     it('throws UnauthorizedError for invalid/expired tempToken', async () => {
@@ -246,6 +265,7 @@ describe('MfaService', () => {
         mfaSecret: 'v1:encrypted-secret',
         mfaTempTokenHash: hashToken('different-legitimate-token'),
       });
+      (userRepository.reserveMfaAttempt as jest.Mock).mockResolvedValueOnce(false);
       (verifyMfaToken as jest.Mock).mockReturnValue({ userId: 'user-uuid' });
       (userRepository.findById as jest.Mock).mockResolvedValue(user);
 
@@ -276,6 +296,7 @@ describe('MfaService', () => {
         mfaSecret: 'v1:encrypted-secret',
         mfaTempTokenHash: null,
       });
+      (userRepository.reserveMfaAttempt as jest.Mock).mockResolvedValueOnce(false);
       (verifyMfaToken as jest.Mock).mockReturnValue({ userId: 'user-uuid' });
       (userRepository.findById as jest.Mock).mockResolvedValue(user);
 

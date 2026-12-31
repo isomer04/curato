@@ -1,4 +1,7 @@
+import type { Transaction } from 'sequelize';
 import { sequelize } from '../src/config/database';
+import { env } from '../src/config/env';
+import { assertSeedAllowed } from '../src/utils/seed-guard.util';
 import {
   initializeAssociations,
   User,
@@ -9,6 +12,10 @@ import {
   DoctorAvailability,
   Insurance,
   Message,
+  DoctorLanguage,
+  DoctorQualification,
+  PatientAllergy,
+  Prescription,
 } from '../src/models';
 import {
   UserRole,
@@ -25,9 +32,49 @@ const DEMO_PASSWORD = 'Demo1234!';
 // Sentinel email used to detect whether demo data already exists.
 const DEMO_ADMIN_EMAIL = 'demo.admin@infinitesevens.com';
 
-export const runDemoSeed = async (): Promise<void> => {
+type Row = Record<string, unknown>;
+
+/** Child rows are given inline below, and stored in their own tables here. */
+const createDoctor = async (values: Row, transaction: Transaction): Promise<Doctor> => {
+  const { qualifications, languages, ...rest } = values;
+  const doctor = await Doctor.create(rest as never, { transaction });
+  const doctorId = doctor.id;
+  await DoctorQualification.bulkCreate(
+    (qualifications as Row[]).map(q => ({ ...q, doctorId })) as never,
+    { transaction }
+  );
+  await DoctorLanguage.bulkCreate(
+    (languages as string[]).map(language => ({ doctorId, language })),
+    { transaction }
+  );
+  return doctor;
+};
+
+const createPatient = async (values: Row, transaction: Transaction): Promise<Patient> => {
+  const { allergies, ...rest } = values;
+  const patient = await Patient.create(rest as never, { transaction });
+  await PatientAllergy.bulkCreate(
+    (allergies as string[]).map(allergyName => ({ patientId: patient.id, allergyName })),
+    { transaction }
+  );
+  return patient;
+};
+
+const createRecord = async (values: Row, transaction: Transaction): Promise<void> => {
+  const { prescriptions, ...rest } = values;
+  const record = await MedicalRecord.create(rest as never, { transaction });
+  await Prescription.bulkCreate(
+    (prescriptions as Row[]).map(p => ({ ...p, medicalRecordId: record.id })) as never,
+    { transaction }
+  );
+};
+
+/** All or nothing: a half-finished seed would look complete to the check below. */
+export const runDemoSeed = (): Promise<void> => sequelize.transaction(seedDemoData);
+
+const seedDemoData = async (transaction: Transaction): Promise<void> => {
   // --- Idempotency gate ---
-  const existing = await User.findOne({ where: { email: DEMO_ADMIN_EMAIL } });
+  const existing = await User.findOne({ where: { email: DEMO_ADMIN_EMAIL }, transaction });
   if (existing) {
     console.log('[demo-seed] Demo data already present — skipping.');
     return;
@@ -44,7 +91,7 @@ export const runDemoSeed = async (): Promise<void> => {
     lastName: 'Admin',
     isEmailVerified: true,
     isActive: true,
-  });
+  }, { transaction });
 
   const drSarahUser = await User.create({
     email: 'demo.dr.sarah@infinitesevens.com',
@@ -55,7 +102,7 @@ export const runDemoSeed = async (): Promise<void> => {
     phoneNumber: '555-0201',
     isEmailVerified: true,
     isActive: true,
-  });
+  }, { transaction });
 
   const drMichaelUser = await User.create({
     email: 'demo.dr.michael@infinitesevens.com',
@@ -66,7 +113,7 @@ export const runDemoSeed = async (): Promise<void> => {
     phoneNumber: '555-0202',
     isEmailVerified: true,
     isActive: true,
-  });
+  }, { transaction });
 
   const drPriyaUser = await User.create({
     email: 'demo.dr.priya@infinitesevens.com',
@@ -77,7 +124,7 @@ export const runDemoSeed = async (): Promise<void> => {
     phoneNumber: '555-0203',
     isEmailVerified: true,
     isActive: true,
-  });
+  }, { transaction });
 
   const drRobertUser = await User.create({
     email: 'demo.dr.robert@infinitesevens.com',
@@ -88,7 +135,7 @@ export const runDemoSeed = async (): Promise<void> => {
     phoneNumber: '555-0204',
     isEmailVerified: true,
     isActive: true,
-  });
+  }, { transaction });
 
   const aliceUser = await User.create({
     email: 'demo.patient.alice@infinitesevens.com',
@@ -99,7 +146,7 @@ export const runDemoSeed = async (): Promise<void> => {
     phoneNumber: '555-0301',
     isEmailVerified: true,
     isActive: true,
-  });
+  }, { transaction });
 
   const bobUser = await User.create({
     email: 'demo.patient.bob@infinitesevens.com',
@@ -110,7 +157,7 @@ export const runDemoSeed = async (): Promise<void> => {
     phoneNumber: '555-0302',
     isEmailVerified: true,
     isActive: true,
-  });
+  }, { transaction });
 
   const carolUser = await User.create({
     email: 'demo.patient.carol@infinitesevens.com',
@@ -121,14 +168,14 @@ export const runDemoSeed = async (): Promise<void> => {
     phoneNumber: '555-0303',
     isEmailVerified: true,
     isActive: true,
-  });
+  }, { transaction });
 
   // Suppress unused variable warning for adminUser — it is intentionally created
   // so the admin account exists in the database but has no sub-profile row.
   void adminUser;
 
   // --------------------------------------------------------------- Doctors
-  const drSarah = await Doctor.create({
+  const drSarah = await createDoctor({
     userId: drSarahUser.id,
     specialization: 'Cardiology',
     licenseNumber: 'MD-SARAH-001',
@@ -143,9 +190,9 @@ export const runDemoSeed = async (): Promise<void> => {
     rating: 4.8,
     totalPatients: 340,
     isApproved: true,
-  });
+  }, transaction);
 
-  const drMichael = await Doctor.create({
+  const drMichael = await createDoctor({
     userId: drMichaelUser.id,
     specialization: 'General Practice',
     licenseNumber: 'MD-MICHAEL-002',
@@ -157,9 +204,9 @@ export const runDemoSeed = async (): Promise<void> => {
     rating: 4.6,
     totalPatients: 210,
     isApproved: true,
-  });
+  }, transaction);
 
-  const drPriya = await Doctor.create({
+  const drPriya = await createDoctor({
     userId: drPriyaUser.id,
     specialization: 'Dermatology',
     licenseNumber: 'MD-PRIYA-003',
@@ -174,9 +221,9 @@ export const runDemoSeed = async (): Promise<void> => {
     rating: 4.9,
     totalPatients: 290,
     isApproved: true,
-  });
+  }, transaction);
 
-  const drRobert = await Doctor.create({
+  const drRobert = await createDoctor({
     userId: drRobertUser.id,
     specialization: 'Pediatrics',
     licenseNumber: 'MD-ROBERT-004',
@@ -191,12 +238,12 @@ export const runDemoSeed = async (): Promise<void> => {
     rating: 4.7,
     totalPatients: 520,
     isApproved: true,
-  });
+  }, transaction);
 
   // --------------------------------------------------------------- Patients
-  const alice = await Patient.create({
+  const alice = await createPatient({
     userId: aliceUser.id,
-    dateOfBirth: new Date('1985-03-15'),
+    dateOfBirth: '1985-03-15',
     gender: Gender.FEMALE,
     bloodGroup: 'A+',
     allergies: ['Penicillin'],
@@ -209,11 +256,11 @@ export const runDemoSeed = async (): Promise<void> => {
       zipCode: '62701',
       country: 'USA',
     },
-  });
+  }, transaction);
 
-  const bob = await Patient.create({
+  const bob = await createPatient({
     userId: bobUser.id,
-    dateOfBirth: new Date('1978-07-22'),
+    dateOfBirth: '1978-07-22',
     gender: Gender.MALE,
     bloodGroup: 'O+',
     allergies: [],
@@ -226,11 +273,11 @@ export const runDemoSeed = async (): Promise<void> => {
       zipCode: '60601',
       country: 'USA',
     },
-  });
+  }, transaction);
 
-  const carol = await Patient.create({
+  const carol = await createPatient({
     userId: carolUser.id,
-    dateOfBirth: new Date('1992-11-08'),
+    dateOfBirth: '1992-11-08',
     gender: Gender.FEMALE,
     bloodGroup: 'B+',
     allergies: ['Sulfa drugs'],
@@ -243,28 +290,29 @@ export const runDemoSeed = async (): Promise<void> => {
       zipCode: '60201',
       country: 'USA',
     },
-  });
+  }, transaction);
 
   // ------------------------------------------------------- Doctor Availability
   const allDoctors = [drSarah, drMichael, drPriya, drRobert];
   const days = Object.values(DayOfWeek);
-  const effectiveFrom = new Date();
-  const effectiveTo = new Date();
-  effectiveTo.setFullYear(effectiveTo.getFullYear() + 1);
+  const day = (daysAhead: number): string =>
+    new Date(Date.now() + daysAhead * 86400_000).toISOString().slice(0, 10);
+  const effectiveFrom = day(0);
+  const effectiveTo = day(365);
   const weekendDays: DayOfWeek[] = [DayOfWeek.SATURDAY, DayOfWeek.SUNDAY];
 
   for (const doc of allDoctors) {
-    for (const day of days) {
+    for (const dayOfWeek of days) {
       await DoctorAvailability.create({
         doctorId: doc.id,
-        dayOfWeek: day,
+        dayOfWeek,
         startTime: '09:00:00',
         endTime: '17:00:00',
         slotDuration: 30,
-        isActive: !weekendDays.includes(day),
+        isActive: !weekendDays.includes(dayOfWeek),
         effectiveFrom,
         effectiveTo,
-      });
+      }, { transaction });
     }
   }
 
@@ -288,7 +336,7 @@ export const runDemoSeed = async (): Promise<void> => {
     verificationDate: new Date('2026-01-10'),
     verificationNotes: 'Verified via provider portal. All fields confirmed.',
     isActive: true,
-  });
+  }, { transaction });
 
   await Insurance.create({
     patientId: bob.id,
@@ -307,15 +355,12 @@ export const runDemoSeed = async (): Promise<void> => {
     verificationDate: new Date('2026-01-15'),
     verificationNotes: 'Deductible fully met as of March 2026.',
     isActive: true,
-  });
+  }, { transaction });
 
   // ----------------------------------------------------------- Appointments
-  const offset = (days_: number): Date => {
-    const d = new Date(today);
-    d.setDate(d.getDate() + days_);
-    return d;
-  };
+  const offset = day;
 
+  // Validation is off because some visits are in the past, which the API refuses
   // Alice + Dr. Chen — tomorrow — scheduled
   const apptAliceMichael = await Appointment.create({
     patientId: alice.id,
@@ -325,7 +370,7 @@ export const runDemoSeed = async (): Promise<void> => {
     endTime: '10:30:00',
     status: AppointmentStatus.SCHEDULED,
     reasonForVisit: 'Annual checkup and blood pressure review',
-  });
+  }, { transaction, validate: false });
 
   // Alice + Dr. Mitchell — +3 days — confirmed
   const apptAliceSarah = await Appointment.create({
@@ -336,7 +381,7 @@ export const runDemoSeed = async (): Promise<void> => {
     endTime: '11:30:00',
     status: AppointmentStatus.CONFIRMED,
     reasonForVisit: 'Cardiac follow-up — routine ECG',
-  });
+  }, { transaction, validate: false });
 
   // Alice + Dr. Patel — −5 days — completed
   const apptAlicePriya = await Appointment.create({
@@ -347,7 +392,7 @@ export const runDemoSeed = async (): Promise<void> => {
     endTime: '14:30:00',
     status: AppointmentStatus.COMPLETED,
     reasonForVisit: 'Eczema flare-up on forearms',
-  });
+  }, { transaction, validate: false });
 
   // Bob + Dr. Johnson — −10 days — completed
   const apptBobRobert = await Appointment.create({
@@ -358,7 +403,7 @@ export const runDemoSeed = async (): Promise<void> => {
     endTime: '10:00:00',
     status: AppointmentStatus.COMPLETED,
     reasonForVisit: 'Annual physical for mid-forties health screening',
-  });
+  }, { transaction, validate: false });
 
   // Carol + Dr. Chen — +7 days — scheduled
   await Appointment.create({
@@ -369,7 +414,7 @@ export const runDemoSeed = async (): Promise<void> => {
     endTime: '13:30:00',
     status: AppointmentStatus.SCHEDULED,
     reasonForVisit: 'Persistent cough for two weeks',
-  });
+  }, { transaction, validate: false });
 
   // Bob + Dr. Mitchell — −2 days — cancelled
   await Appointment.create({
@@ -382,7 +427,7 @@ export const runDemoSeed = async (): Promise<void> => {
     reasonForVisit: 'Chest pain evaluation',
     cancellationReason: 'Patient rescheduled due to work conflict.',
     cancelledBy: bobUser.id,
-  });
+  }, { transaction, validate: false });
 
   // Carol + Dr. Patel — +14 days — confirmed
   await Appointment.create({
@@ -393,11 +438,11 @@ export const runDemoSeed = async (): Promise<void> => {
     endTime: '11:00:00',
     status: AppointmentStatus.CONFIRMED,
     reasonForVisit: 'Mole assessment and full skin check',
-  });
+  }, { transaction, validate: false });
 
   // --------------------------------------------------------- Medical Records
   // Alice — completed dermatology appointment
-  await MedicalRecord.create({
+  await createRecord({
     patientId: alice.id,
     doctorId: drPriya.id,
     appointmentId: apptAlicePriya.id,
@@ -411,21 +456,21 @@ export const runDemoSeed = async (): Promise<void> => {
         dosage: 'Apply thin layer',
         frequency: 'Twice daily',
         duration: '2 weeks',
-        startDate: offset(-5).toISOString().split('T')[0],
+        startDate: offset(-5),
       },
       {
         medication: 'Cetirizine',
         dosage: '10mg',
         frequency: 'Once daily at bedtime',
         duration: '2 weeks',
-        startDate: offset(-5).toISOString().split('T')[0],
+        startDate: offset(-5),
       },
     ],
     isConfidential: false,
-  });
+  }, transaction);
 
   // Bob — completed pediatrics appointment (annual physical)
-  await MedicalRecord.create({
+  await createRecord({
     patientId: bob.id,
     doctorId: drRobert.id,
     appointmentId: apptBobRobert.id,
@@ -435,7 +480,7 @@ export const runDemoSeed = async (): Promise<void> => {
       'No acute complaints. Blood pressure 122/78 mmHg, heart rate 72 bpm, BMI 24.8. Recommended continued moderate exercise and a low-sodium diet. Referred for lipid panel lab work.',
     prescriptions: [],
     isConfidential: false,
-  });
+  }, transaction);
 
   // Suppress unused variable for confirmed/scheduled appointments — they exist in DB
   void apptAliceMichael;
@@ -450,7 +495,7 @@ export const runDemoSeed = async (): Promise<void> => {
       'Hi Dr. Chen, just confirming my appointment tomorrow at 10:00 AM. Should I bring any previous lab results?',
     isRead: true,
     readAt: new Date(today.getTime() - 3600_000),
-  });
+  }, { transaction });
 
   await Message.create({
     senderId: drMichaelUser.id,
@@ -459,7 +504,7 @@ export const runDemoSeed = async (): Promise<void> => {
       "Hi Alice! Yes, please bring any lab results from the past 12 months if you have them. See you tomorrow at 10 AM.",
     isRead: true,
     readAt: new Date(today.getTime() - 1800_000),
-  });
+  }, { transaction });
 
   // Conversation 2 — Bob ↔ Dr. Johnson
   await Message.create({
@@ -468,7 +513,7 @@ export const runDemoSeed = async (): Promise<void> => {
     content: 'Dr. Johnson, thank you for the thorough checkup last week. The lipid panel came back normal!',
     isRead: true,
     readAt: new Date(today.getTime() - 86400_000),
-  });
+  }, { transaction });
 
   await Message.create({
     senderId: drRobertUser.id,
@@ -476,7 +521,7 @@ export const runDemoSeed = async (): Promise<void> => {
     content:
       'That is great news, Bob! Keep up the healthy lifestyle. We will do a follow-up again in 12 months.',
     isRead: false,
-  });
+  }, { transaction });
 
   console.log('[demo-seed] Done. Demo data seeded successfully.');
   console.log('[demo-seed] Demo password for all accounts: Demo1234!');
@@ -485,6 +530,7 @@ export const runDemoSeed = async (): Promise<void> => {
 // Main runner — invoked directly via `npm run demo-seed`
 const main = async (): Promise<void> => {
   try {
+    assertSeedAllowed('ALLOW_DEMO_SEED', env);
     initializeAssociations();
     await sequelize.authenticate();
     await runDemoSeed();
@@ -495,4 +541,7 @@ const main = async (): Promise<void> => {
   }
 };
 
-main();
+// The reset script imports runDemoSeed, and must not start this runner too
+if (require.main === module) {
+  void main();
+}

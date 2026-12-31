@@ -80,7 +80,33 @@ describe('ScheduleComponent', () => {
         expect(schedule[DayOfWeek.MONDAY].slotDuration).toBe(45);
     });
 
+    it('ScheduleComponent — loadSchedule — shows days without availability as off', () => {
+        const [monday] = availabilityResponse.data.availability;
+        mockDoctorService.getAvailability.and.returnValue(
+            of({ data: { availability: [{ ...monday, isActive: true, startTime: '10:00:00', endTime: '18:00:00' }] } }),
+        );
+        component['loadSchedule']();
+
+        const schedule = component['schedule']();
+        const working = Object.values(DayOfWeek).filter((day) => schedule[day].isActive);
+        expect(working).toEqual([DayOfWeek.MONDAY]);
+        expect(schedule[DayOfWeek.MONDAY].startTime).toBe('10:00');
+        expect(schedule[DayOfWeek.MONDAY].endTime).toBe('18:00');
+    });
+
     describe('saveSchedule', () => {
+        it('ScheduleComponent — saveSchedule — no working day — explains instead of sending', () => {
+            component['schedule'].update((current) => {
+                const updated = { ...current };
+                Object.values(DayOfWeek).forEach((day) => (updated[day] = { ...updated[day], isActive: false }));
+                return updated;
+            });
+            component['saveSchedule']();
+            expect(mockDoctorService.updateSchedule).not.toHaveBeenCalled();
+            expect(mockNotificationService.error).toHaveBeenCalledWith('Error', 'Select at least one working day');
+            expect(component['isSaving']()).toBe(false);
+        });
+
         it('ScheduleComponent — saveSchedule — success — shows success notification', fakeAsync(() => {
             component['saveSchedule']();
             tick();

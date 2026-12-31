@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Sequelize } from 'sequelize';
 import { env, isProduction } from './env';
 import { logger } from './logger';
+import { LOCAL_DB_HOSTS } from '../utils/seed-guard.util';
 import { DB_POOL_MIN, DB_POOL_MAX } from './constants';
 
 const dbHost = env.dbHost;
@@ -31,7 +32,9 @@ const sequelize = new Sequelize({
   },
   dialectOptions: {
     charset: 'utf8mb4',
-    typeCast: true,
+    // Do not set `typeCast` here. It replaces Sequelize's own column parser, and
+    // DATE columns then come back as midnight-UTC Date objects instead of
+    // 'YYYY-MM-DD' strings. Browsers west of UTC show those one day early.
     // Enforce TLS for database connections in production.
     // HIPAA §164.312(e)(1) requires encryption for PHI in transit.
     // mysql2 uses the Node.js tls module; setting ssl to true triggers
@@ -47,6 +50,11 @@ const sequelize = new Sequelize({
         rejectUnauthorized: true,
       },
     }),
+    // MySQL 8 sends the password encrypted with the server's own key when there
+    // is no TLS, and mysql2 refuses to ask for that key by default. Allow it for
+    // a development database on this machine or in Docker, and nowhere else.
+    ...(!isProduction() &&
+      LOCAL_DB_HOSTS.includes(dbHost) && { allowPublicKeyRetrieval: true }),
   },
   timezone: '+00:00', // UTC timezone
 });

@@ -6,7 +6,7 @@ import { sequelize } from '../config/database';
 export interface CreateAppointmentData {
   patientId: string;
   doctorId: string;
-  appointmentDate: Date;
+  appointmentDate: string;
   startTime: string;
   endTime: string;
   reasonForVisit: string;
@@ -24,7 +24,7 @@ export interface AppointmentFilters {
 }
 
 export interface UpdateAppointmentData {
-  appointmentDate?: Date;
+  appointmentDate?: string;
   startTime?: string;
   endTime?: string;
   reasonForVisit?: string;
@@ -70,7 +70,8 @@ class AppointmentRepository {
     appointmentDate: string,
     startTime: string,
     endTime: string,
-    excludeId?: string
+    excludeId?: string,
+    transaction?: Transaction
   ): Promise<Appointment | null> {
     const where: WhereOptions<Appointment> = {
       doctorId,
@@ -83,7 +84,7 @@ class AppointmentRepository {
       (where as Record<string, unknown>)['id'] = { [Op.ne]: excludeId };
     }
 
-    return Appointment.findOne({ where });
+    return Appointment.findOne({ where, transaction });
   }
 
   /**
@@ -193,6 +194,24 @@ class AppointmentRepository {
       raw: true,
     });
     return rows as unknown as Array<{ status: string; count: number }>;
+  }
+
+  /** True when the doctor behind `doctorUserId` has, or had, an appointment with the patient. */
+  async existsForDoctorUser(doctorUserId: string, patientId: string): Promise<boolean> {
+    const appointment = await Appointment.findOne({
+      where: { patientId },
+      include: [
+        {
+          model: Doctor,
+          as: 'doctor',
+          where: { userId: doctorUserId },
+          required: true,
+          attributes: [],
+        },
+      ],
+      attributes: ['id'],
+    });
+    return appointment !== null;
   }
 
   /**

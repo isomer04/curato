@@ -1,5 +1,5 @@
 import { Op, QueryTypes } from 'sequelize';
-import { Message } from '../models/Message.model';
+import { Message, decryptContent } from '../models/Message.model';
 import { User } from '../models/User.model';
 import { sequelize } from '../config/database';
 import { AppointmentStatus } from '../types/constants';
@@ -125,7 +125,7 @@ class MessageRepository {
       id: r.id,
       senderId: r.senderId,
       receiverId: r.receiverId,
-      content: r.content,
+      content: decryptContent(r.content),
       isRead: Boolean(r.isRead),
       readAt: r.readAt ?? null,
       createdAt: r.createdAt,
@@ -196,7 +196,7 @@ class MessageRepository {
       }
     );
 
-    return results;
+    return results.map(row => ({ ...row, lastMessage: decryptContent(row.lastMessage) }));
   }
 
   async countUnread(userId: string): Promise<number> {

@@ -100,7 +100,7 @@ describe('AvailabilityService', () => {
       await availabilityService.create({ ...payload, effectiveTo: '2024-12-31' });
 
       expect(availabilityRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ effectiveTo: expect.any(Date) })
+        expect.objectContaining({ effectiveTo: '2024-12-31' })
       );
     });
   });
@@ -152,16 +152,16 @@ describe('AvailabilityService', () => {
       expect(result).toBe(mockAv);
     });
 
-    it('converts effectiveTo string to Date', async () => {
+    it('passes effectiveTo as a plain date string', async () => {
       const mockAv = makeAvailability();
       (availabilityRepository.findById as jest.Mock).mockResolvedValue(mockAv);
       (availabilityRepository.update as jest.Mock).mockResolvedValue(mockAv);
 
-      await availabilityService.update('av1', { effectiveTo: '2024-12-31' });
+      await availabilityService.update('av1', { effectiveTo: '2024-12-31T00:00:00.000Z' });
 
       expect(availabilityRepository.update).toHaveBeenCalledWith(
         mockAv,
-        expect.objectContaining({ effectiveTo: expect.any(Date) })
+        expect.objectContaining({ effectiveTo: '2024-12-31' })
       );
     });
 
@@ -204,7 +204,7 @@ describe('AvailabilityService', () => {
 
       const result = await availabilityService.setWeeklySchedule('d1', schedule, '2024-03-01');
 
-      expect(availabilityRepository.deactivateAll).toHaveBeenCalledWith('d1', expect.any(Date), expect.anything());
+      expect(availabilityRepository.deactivateAll).toHaveBeenCalledWith('d1', '2024-03-01', expect.anything());
       expect(availabilityRepository.bulkCreate).toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({ doctorId: 'd1', dayOfWeek: DayOfWeek.MONDAY }),

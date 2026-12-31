@@ -1,12 +1,17 @@
 import crypto from 'node:crypto';
 import { User } from '../models';
-import { generateTokenPair, verifyRefreshToken, generateMfaToken } from '../utils/jwt.util';
+import {
+  generateTokenPair,
+  verifyRefreshToken,
+  generateMfaToken,
+  newRefreshSession,
+} from '../utils/jwt.util';
 import { logger } from '../config/logger';
 import { BadRequestError, UnauthorizedError, NotFoundError } from '../shared/errors';
 import { userRepository, doctorRepository } from '../repositories';
 import { isCommonPassword, hashPassword } from '../utils/password.util';
 import { MAX_LOGIN_ATTEMPTS, LOCKOUT_DURATION_MINUTES } from '../config/constants';
-import { LoginCredentials, AuthResponse, hashToken } from './auth.types';
+import { LoginCredentials, AuthResponse, hashToken, storedRefreshToken } from './auth.types';
 import { emailService } from './email.service';
 import { sendEmailWithRetry } from '../utils/email-retry.util';
 import { UserRole } from '../types/constants';
@@ -17,8 +22,21 @@ const PASSWORD_RESET_EXPIRY_MS = 60 * 60 * 1000;
 const EMAIL_VERIFICATION_EXPIRY_MS = 2 * 24 * 60 * 60 * 1000;
 
 class SessionService {
+  /** Doctors must be approved by an admin before they can hold a session. */
+  private async assertDoctorApproved(user: User): Promise<void> {
+    if (user.role !== UserRole.DOCTOR) {
+      return;
+    }
+    const doctor = await doctorRepository.findByUserId(user.id);
+    if (doctor && !doctor.isApproved) {
+      throw new UnauthorizedError(
+        'Your doctor account is pending admin approval. You can log in once it is approved.'
+      );
+    }
+  }
+
   async login(credentials: LoginCredentials): Promise<AuthResponse> {
-    const { email, password } = credentials;
+    const { email, password, rememberMe = true } = credentials;
 
     const user = await userRepository.findByEmail(email);
     if (!user) throw new UnauthorizedError('Invalid email or password');
@@ -50,19 +68,14 @@ class SessionService {
       );
     }
 
-    // Doctors must be approved by an admin before they can log in.
-    if (user.role === UserRole.DOCTOR) {
-      const doctor = await doctorRepository.findByUserId(user.id);
-      if (doctor && !doctor.isApproved) {
-        throw new UnauthorizedError(
-          'Your doctor account is pending admin approval. You will receive an email once approved.'
-        );
-      }
-    }
+    await this.assertDoctorApproved(user);
+
+    // Attempts from before an expired lockout don't count any more
+    const lockoutExpired = !!user.lockoutUntil && user.lockoutUntil <= new Date();
 
     const isValidPassword = await user.comparePassword(password);
     if (!isValidPassword) {
-      const loginAttempts = user.loginAttempts + 1;
+      const loginAttempts = (lockoutExpired ? 0 : user.loginAttempts) + 1;
       const updates: Partial<User> = { loginAttempts };
 
       if (loginAttempts >= MAX_LOGIN_ATTEMPTS) {
@@ -83,26 +96,29 @@ class SessionService {
       );
     }
 
-    await userRepository.update(user, {
-      loginAttempts: 0,
-      lockoutUntil: null,
-      lastLoginAt: new Date(),
-    });
-
     if (user.mfaEnabled) {
-      const tempToken = generateMfaToken(user.id);
-      // Store a hash of the temp token so it can only be used once.
-      // Without this, a stolen tempToken could be replayed within its
-      // 5-minute window to mint multiple access/refresh token pairs.
-      await userRepository.update(user, { mfaTempTokenHash: hashToken(tempToken) });
+      const tempToken = generateMfaToken(user.id, rememberMe);
+      // Store a hash of the temp token so it can only be used for one login.
+      // The attempt counter is not reset yet: wrong codes count towards the same
+      // lockout, and the password alone must not clear them.
+      await userRepository.update(user, {
+        mfaTempTokenHash: hashToken(tempToken),
+        ...(lockoutExpired && { loginAttempts: 0, lockoutUntil: null }),
+      });
       return {
         mfaRequired: true,
         tempToken,
       };
     }
 
-    const tokens = generateTokenPair(user.id, user.email, user.role);
-    await userRepository.update(user, { refreshToken: hashToken(tokens.refreshToken) });
+    const session = newRefreshSession(rememberMe);
+    const tokens = generateTokenPair(user.id, user.email, user.role, session);
+    await userRepository.update(user, {
+      loginAttempts: 0,
+      lockoutUntil: null,
+      lastLoginAt: new Date(),
+      refreshToken: storedRefreshToken(tokens.refreshToken, session.sid),
+    });
 
     logger.info(`User logged in successfully: ${user.id}`);
 
@@ -110,35 +126,52 @@ class SessionService {
       user: user.toSafeObject(),
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
+      persistent: rememberMe,
     };
   }
 
-  async refreshToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+  async refreshToken(
+    refreshToken: string
+  ): Promise<{ accessToken: string; refreshToken: string; persistent: boolean }> {
     try {
-      const { userId } = verifyRefreshToken(refreshToken);
+      const { userId, sid, persistent = true } = verifyRefreshToken(refreshToken);
 
       const user = await userRepository.findById(userId, { withSensitive: true });
       if (!user) throw new UnauthorizedError('User not found');
 
-      const incomingHash = hashToken(refreshToken);
+      const incomingHash = storedRefreshToken(refreshToken, sid);
       const storedHash = user.refreshToken ?? '';
       const isMatch =
         incomingHash.length === storedHash.length &&
         crypto.timingSafeEqual(Buffer.from(incomingHash), Buffer.from(storedHash));
 
+      // A token from an earlier login is only out of date. An old token of the
+      // current login means that somebody has a copy, so that login ends.
+      const [storedSid] = storedHash.split(':');
+      if (!isMatch && sid && storedSid !== sid) {
+        throw new UnauthorizedError('Your session has ended. Please log in again.');
+      }
       if (!isMatch) {
         await userRepository.update(user, { refreshToken: null });
         throw new UnauthorizedError('Invalid refresh token');
       }
 
       if (!user.isActive) throw new UnauthorizedError('Account is deactivated');
+      await this.assertDoctorApproved(user);
 
-      const tokens = generateTokenPair(user.id, user.email, user.role);
-      await userRepository.update(user, { refreshToken: hashToken(tokens.refreshToken) });
+      const session = sid ? { sid, persistent } : newRefreshSession(persistent);
+      const tokens = generateTokenPair(user.id, user.email, user.role, session);
+      const rotated = await userRepository.rotateRefreshToken(
+        user.id,
+        storedHash,
+        storedRefreshToken(tokens.refreshToken, session.sid)
+      );
+      if (!rotated) throw new UnauthorizedError('Invalid refresh token');
 
       return {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
+        persistent,
       };
     } catch (error: unknown) {
       if (error instanceof UnauthorizedError) {
@@ -153,6 +186,20 @@ class SessionService {
     if (user) {
       await userRepository.update(user, { refreshToken: null });
       logger.info(`User logged out: ${user.id}`);
+    }
+  }
+
+  /** Log out with the refresh cookie alone, for when the access token has expired. */
+  async logoutWithRefreshToken(refreshToken: string): Promise<void> {
+    let session;
+    try {
+      session = verifyRefreshToken(refreshToken);
+    } catch {
+      return; // Not a usable token, so there is nothing to end
+    }
+    const user = await userRepository.findById(session.userId, { withSensitive: true });
+    if (user && user.refreshToken === storedRefreshToken(refreshToken, session.sid)) {
+      await userRepository.update(user, { refreshToken: null });
     }
   }
 
@@ -238,6 +285,7 @@ class SessionService {
       passwordResetTokenHash: null,
       passwordResetExpiresAt: null,
       refreshToken: null, // invalidate all existing sessions
+      mfaTempTokenHash: null,
     });
 
     logger.info(`Password reset successfully`);

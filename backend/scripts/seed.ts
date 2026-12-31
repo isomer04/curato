@@ -1,9 +1,13 @@
+import { env } from '../src/config/env';
+import { toDateOnly } from '../src/utils/date.util';
+import { assertSeedAllowed } from '../src/utils/seed-guard.util';
 import { sequelize } from '../src/config/database';
-import { initializeAssociations, User, Doctor, Patient, Appointment, MedicalRecord, DoctorAvailability } from '../src/models';
+import { initializeAssociations, User, Doctor, Patient, Appointment, MedicalRecord, DoctorAvailability, Prescription } from '../src/models';
 import { UserRole, Gender, AppointmentStatus, MedicalRecordType, DayOfWeek } from '../src/types/constants';
 
 const seedDatabase = async () => {
     try {
+        assertSeedAllowed('ALLOW_DESTRUCTIVE_SEED', env);
         initializeAssociations();
 
         await sequelize.sync({ force: true });
@@ -13,7 +17,8 @@ const seedDatabase = async () => {
             password: 'Password123!',
             role: UserRole.ADMIN,
             firstName: 'System',
-            lastName: 'Admin'
+            lastName: 'Admin',
+            isEmailVerified: true
         });
 
         const doctorUser = await User.create({
@@ -21,7 +26,8 @@ const seedDatabase = async () => {
             password: 'Password123!',
             role: UserRole.DOCTOR,
             firstName: 'John',
-            lastName: 'Doe'
+            lastName: 'Doe',
+            isEmailVerified: true
         });
 
         const patientUser = await User.create({
@@ -29,7 +35,8 @@ const seedDatabase = async () => {
             password: 'Password123!',
             role: UserRole.PATIENT,
             firstName: 'Jane',
-            lastName: 'Smith'
+            lastName: 'Smith',
+            isEmailVerified: true
         });
 
         const doctor = await Doctor.create({
@@ -39,11 +46,12 @@ const seedDatabase = async () => {
             yearsOfExperience: 10,
             consultationFee: 150,
             bio: 'Experienced general practitioner.',
+            isApproved: true,
         });
 
         const patient = await Patient.create({
             userId: patientUser.id,
-            dateOfBirth: new Date('1990-01-01'),
+            dateOfBirth: '1990-01-01',
             gender: Gender.FEMALE,
             bloodGroup: 'A+',
             emergencyContactName: 'John Smith',
@@ -51,9 +59,8 @@ const seedDatabase = async () => {
         });
 
         const days = Object.values(DayOfWeek);
-        const effectiveFrom = new Date();
-        const effectiveTo = new Date();
-        effectiveTo.setFullYear(effectiveTo.getFullYear() + 1);
+        const effectiveFrom = new Date().toISOString().slice(0, 10);
+        const effectiveTo = new Date(Date.now() + 365 * 86400_000).toISOString().slice(0, 10);
 
         for (const day of days) {
             await DoctorAvailability.create({
@@ -74,7 +81,7 @@ const seedDatabase = async () => {
         const appointment = await Appointment.create({
             patientId: patient.id,
             doctorId: doctor.id,
-            appointmentDate: tomorrow,
+            appointmentDate: toDateOnly(tomorrow),
             startTime: '10:00:00',
             endTime: '10:30:00',
             status: AppointmentStatus.SCHEDULED,
@@ -87,34 +94,35 @@ const seedDatabase = async () => {
         const pastAppointment = await Appointment.create({
             patientId: patient.id,
             doctorId: doctor.id,
-            appointmentDate: pastDate,
+            appointmentDate: toDateOnly(pastDate),
             startTime: '14:00:00',
             endTime: '14:30:00',
             status: AppointmentStatus.COMPLETED,
             reasonForVisit: 'Flu symptoms'
-        });
+        }, { validate: false }); // a past visit, which the API refuses
 
-        await MedicalRecord.create({
+        const record = await MedicalRecord.create({
             patientId: patient.id,
             doctorId: doctor.id,
             appointmentId: pastAppointment.id,
             recordType: MedicalRecordType.CONSULTATION,
             diagnosis: 'Common Flu',
             notes: 'Patient advised to rest and drink plenty of fluids.',
-            prescriptions: [
-                {
+            isConfidential: false
+        });
+
+        await Prescription.create({
+                    medicalRecordId: record.id,
                     medication: 'Ibuprofen',
                     dosage: '400mg',
                     frequency: 'every 6 hours',
                     duration: '3 days',
                     startDate: pastDate.toISOString().split('T')[0],
-                }
-            ],
-            isConfidential: false
-        });
+                });
 
         process.exit(0);
     } catch (error) {
+            console.error('[seed] Failed:', error);
         process.exit(1);
     }
 };

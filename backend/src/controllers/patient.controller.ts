@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { userService } from '../services';
+import { patientAccessService, userService } from '../services';
 import { successResponse } from '../utils/response.util';
 import { asyncHandler } from '../middleware';
 import {
@@ -9,8 +9,8 @@ import {
 import type { PatientProfileBody } from '../dto/auth.dto';
 
 export const getPatientProfile = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  // After validate middleware, params are validated by userIdValidation schema
   const patientId = req.params['id'];
+  await patientAccessService.assertStaffCanAccess(req.user, patientId);
   const patient = await userService.getPatientById(patientId);
 
   successResponse(res, { patient });

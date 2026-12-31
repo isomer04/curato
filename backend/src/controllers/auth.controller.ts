@@ -4,6 +4,7 @@ import { successResponse, createdResponse } from '../utils/response.util';
 import { asyncHandler } from '../middleware';
 import {
   AuthenticatedRequest,
+  OptionallyAuthenticatedRequest,
   TypedBody,
   AuthenticatedBodyRequest,
 } from '../types/express-augment';
@@ -121,12 +122,11 @@ export const registerDoctor = asyncHandler(async (req: TypedBody<RegisterDoctorB
     languages,
   });
 
-  setRefreshTokenCookie(res, result.refreshToken!);
-
+  // No tokens here: a doctor can log in only after an admin approves the account.
   createdResponse(
     res,
-    { user: result.user, accessToken: result.accessToken },
-    'Doctor registration successful'
+    { user: result.user, pendingApproval: true },
+    'Registration received. Verify your email, then wait for an administrator to approve your account.'
   );
 });
 
@@ -134,7 +134,7 @@ export const registerDoctor = asyncHandler(async (req: TypedBody<RegisterDoctorB
 export const login = asyncHandler(async (req: TypedBody<LoginBody>, res: Response) => {
   const { email, password, rememberMe } = req.body;
 
-  const result = await authService.login({ email, password });
+  const result = await authService.login({ email, password, rememberMe });
 
   if (result.mfaRequired) {
     // Return 200 OK with mfaRequired flag, frontend will navigate to MFA screen
@@ -154,13 +154,18 @@ export const verifyMfaLogin = asyncHandler(async (req: TypedBody<MfaLoginBody>, 
   const result = await authService.verifyMfaLogin(tempToken, token);
 
   // Refresh token → secure HttpOnly cookie
-  setRefreshTokenCookie(res, result.refreshToken!);
+  setRefreshTokenCookie(res, result.refreshToken!, result.persistent);
 
   successResponse(res, { user: result.user, accessToken: result.accessToken }, 'Login successful');
 });
 
-export const logout = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  await authService.logout(req.user.userId);
+export const logout = asyncHandler(async (req: OptionallyAuthenticatedRequest, res: Response) => {
+  const refreshToken = req.cookies?.[REFRESH_TOKEN_COOKIE] as string | undefined;
+  if (req.user) {
+    await authService.logout(req.user.userId);
+  } else if (refreshToken) {
+    await authService.logoutWithRefreshToken(refreshToken);
+  }
 
   clearRefreshTokenCookie(res);
 
@@ -179,7 +184,7 @@ export const refreshToken = asyncHandler(async (req: Request, res: Response) => 
   const tokens = await authService.refreshToken(token);
 
   // Rotate: set the new refresh token as a fresh HttpOnly cookie
-  setRefreshTokenCookie(res, tokens.refreshToken);
+  setRefreshTokenCookie(res, tokens.refreshToken, tokens.persistent);
 
   successResponse(res, { accessToken: tokens.accessToken }, 'Token refreshed successfully');
 });

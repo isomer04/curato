@@ -64,16 +64,23 @@ jobs:
               exit 1
             fi
 
-            docker compose -f docker-compose.prod.yml down --remove-orphans
-            docker compose -f docker-compose.prod.yml up -d --build --force-recreate
-
+            # Migrate before the new API starts. It reads columns that the migrations add,
+            # so without them nobody can log in. If a migration fails, the old API keeps running.
             cd backend
             # Fix stale root-owned node_modules from prior Docker builds or sudo runs
             sudo chown -R "$(whoami)" node_modules 2>/dev/null || true
             npm ci
             npm run migrate
-            npm run demo-seed
-            npm run seed:demo-accounts
+            cd ..
+
+            docker compose -f docker-compose.prod.yml down --remove-orphans
+            docker compose -f docker-compose.prod.yml up -d --build --force-recreate
+
+            cd backend
+            # This server is the public demo. Remove both lines before it holds real data:
+            # they create accounts, one of them an admin, whose passwords are public.
+            ALLOW_DEMO_SEED=true npm run demo-seed
+            ALLOW_DEMO_SEED=true npm run seed:demo-accounts
             cd ..
 
             cd frontend

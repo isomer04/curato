@@ -75,6 +75,11 @@ describe('DoctorService', () => {
       expect(doctorRepository.findById).toHaveBeenCalledWith('d1', { withUser: true });
     });
 
+    it('hides a doctor who is still waiting for approval', async () => {
+      (doctorRepository.findById as jest.Mock).mockResolvedValue(makeDoctor({ isApproved: false }));
+      await expect(doctorService.getDoctorById('d1')).rejects.toThrow(NotFoundError);
+    });
+
     it('throws NotFoundError when doctor not found', async () => {
       (doctorRepository.findById as jest.Mock).mockResolvedValue(null);
       await expect(doctorService.getDoctorById('ghost')).rejects.toThrow(NotFoundError);

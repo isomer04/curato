@@ -20,6 +20,7 @@ export const authInterceptor: HttpInterceptorFn = (req: HttpRequest<unknown>, ne
     // Skip auth for refresh token and public endpoints
     const skipAuth = req.url.includes('/auth/login') ||
         req.url.includes('/auth/register') ||
+        req.url.includes('/auth/verify-mfa') ||
         req.url.includes('/auth/refresh-token');
 
     if (skipAuth) {
@@ -44,6 +45,8 @@ export const authInterceptor: HttpInterceptorFn = (req: HttpRequest<unknown>, ne
 
             if (error.status === 401 && !req.url.includes('/auth/refresh-token') && !isLogoutRequest) {
                 // Try to refresh token
+                // refreshToken() clears the session itself when it fails. An error of
+                // the repeated request is passed on and does not log the user out.
                 return authService.refreshToken().pipe(
                     switchMap((response) => {
                         const newReq = req.clone({
@@ -52,11 +55,6 @@ export const authInterceptor: HttpInterceptorFn = (req: HttpRequest<unknown>, ne
                             },
                         });
                         return next(newReq);
-                    }),
-                    catchError((refreshError) => {
-                        // If refresh fails, log out
-                        authService.logout();
-                        return throwError(() => refreshError);
                     })
                 );
             }

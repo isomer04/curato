@@ -6,6 +6,7 @@ import { NotFoundError } from '../shared/errors';
 import { userRepository, UserFilters } from '../repositories/user.repository';
 import { patientRepository } from '../repositories/patient.repository';
 import { Gender } from '../types/constants';
+import { toDateOnly } from '../utils/date.util';
 
 export { UserFilters } from '../repositories/user.repository';
 
@@ -82,7 +83,7 @@ class UserService {
     if (!patient) throw new NotFoundError('Patient profile not found');
 
     const safeData: Partial<Patient> = {};
-    if (rawData.dateOfBirth !== undefined) safeData.dateOfBirth = new Date(rawData.dateOfBirth);
+    if (rawData.dateOfBirth !== undefined) safeData.dateOfBirth = toDateOnly(rawData.dateOfBirth);
     if (rawData.gender !== undefined) safeData.gender = rawData.gender;
     if (rawData.bloodGroup !== undefined) safeData.bloodGroup = rawData.bloodGroup;
     if (rawData.emergencyContactName !== undefined)

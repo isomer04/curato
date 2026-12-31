@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as authController from '../controllers/auth.controller';
-import { authMiddleware } from '../middleware/auth.middleware';
+import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import {
   loginRateLimitMiddleware,
@@ -97,9 +97,9 @@ router.post('/refresh-token', authController.refreshToken);
 /**
  * @route   POST /api/v1/auth/logout
  * @desc    Logout user
- * @access  Private
+ * @access  Public — works with an expired access token, as long as the cookie is there
  */
-router.post('/logout', authMiddleware, authController.logout);
+router.post('/logout', optionalAuthMiddleware, authController.logout);
 
 /**
  * @route   POST /api/v1/auth/change-password

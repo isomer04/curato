@@ -148,13 +148,20 @@ describe('RegisterComponent', () => {
         });
 
         it('should call registerDoctor for doctor role', () => {
-            mockAuthService.registerDoctor.and.returnValue(of(mockSuccessResponse));
+            mockAuthService.registerDoctor.and.returnValue(
+                of({ success: true, data: { user: mockSuccessResponse.data.user, pendingApproval: true as const } }),
+            );
             fillValidForm(UserRole.DOCTOR);
 
             component['onSubmit']();
 
             expect(mockAuthService.registerDoctor).toHaveBeenCalled();
-            expect(mockNotificationService.success).toHaveBeenCalled();
+            expect(mockNotificationService.success).toHaveBeenCalledWith(
+                'Registration Received',
+                jasmine.stringContaining('administrator approves'),
+            );
+            // No session yet, so the doctor goes to the login page and not to a dashboard
+            expect(router.navigate).toHaveBeenCalledWith(['/auth/login']);
         });
 
         it('should handle registration error', () => {
@@ -181,6 +188,20 @@ describe('RegisterComponent', () => {
                     bloodGroup: undefined,
                 }),
             );
+        });
+
+        it('RegisterComponent — optional fields left blank, phone typed as in the placeholder', () => {
+            mockAuthService.registerPatient.and.returnValue(of(mockSuccessResponse));
+            fillValidForm(UserRole.PATIENT);
+            component['personalForm'].patchValue({ phone: '+1 (555) 123-4567' });
+            expect(component['personalForm'].valid).toBeTrue();
+
+            component['onSubmit']();
+
+            const data = mockAuthService.registerPatient.calls.mostRecent().args[0];
+            expect(data.phoneNumber).toBe('+15551234567');
+            expect(data.emergencyContactPhone).toBeUndefined();
+            expect(data.emergencyContactName).toBeUndefined();
         });
 
         it('RegisterComponent — patient with empty dateOfBirth — sets empty string for dateOfBirth', () => {

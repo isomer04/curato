@@ -37,6 +37,9 @@ export interface EnvConfig {
   // Frontend
   frontendUrl: string;
 
+  // Clinic
+  clinicTimezone: string;
+
   // Rate Limiting
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
@@ -105,6 +108,9 @@ export const env: EnvConfig = {
   // Frontend
   frontendUrl: getEnvVar('FRONTEND_URL', 'http://localhost:4200'),
 
+  // Clinic — IANA zone of the appointment times, e.g. America/New_York
+  clinicTimezone: getEnvVar('CLINIC_TIMEZONE', ''),
+
   // Rate Limiting (defaults mirror config/constants.ts)
   rateLimitWindowMs: getEnvVarAsNumber('RATE_LIMIT_WINDOW_MS', RATE_LIMIT_WINDOW_MS),
   rateLimitMaxRequests: getEnvVarAsNumber('RATE_LIMIT_MAX_REQUESTS', RATE_LIMIT_MAX_REQUESTS),
@@ -156,6 +162,13 @@ export const validateProductionEnv = (): void => {
     const val = process.env[v];
     return val !== undefined && val.length < 32;
   });
+  // The values from the example files are long enough, but everybody knows them
+  const placeholders = secretVars.filter(v =>
+    /^(CHANGE_ME|REPLACE_WITH|your-)/i.test(process.env[v] ?? '')
+  );
+  if (placeholders.length > 0) {
+    throw new Error(`Placeholder secrets must be replaced: ${placeholders.join(', ')}`);
+  }
   if (weakSecrets.length > 0) {
     throw new Error(`Weak secrets detected (must be ≥32 chars): ${weakSecrets.join(', ')}`);
   }

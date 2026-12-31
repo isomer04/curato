@@ -8,8 +8,8 @@ export interface CreateAvailabilityData {
   startTime: string;
   endTime: string;
   slotDuration?: number;
-  effectiveFrom: Date;
-  effectiveTo?: Date;
+  effectiveFrom: string;
+  effectiveTo?: string;
 }
 
 export interface UpdateAvailabilityData {
@@ -17,7 +17,7 @@ export interface UpdateAvailabilityData {
   endTime?: string;
   slotDuration?: number;
   isActive?: boolean;
-  effectiveTo?: Date;
+  effectiveTo?: string;
 }
 
 class AvailabilityRepository {
@@ -98,7 +98,7 @@ class AvailabilityRepository {
   }
 
   /** Deactivate all active availability records for a doctor (used when setting a new weekly schedule). */
-  async deactivateAll(doctorId: string, effectiveTo: Date, transaction?: Transaction): Promise<void> {
+  async deactivateAll(doctorId: string, effectiveTo: string, transaction?: Transaction): Promise<void> {
     await DoctorAvailability.update(
       { isActive: false, effectiveTo },
       { where: { doctorId, isActive: true }, transaction }

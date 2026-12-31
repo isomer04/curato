@@ -26,7 +26,7 @@ export class Patient extends Model<
 > {
   declare id: CreationOptional<string>;
   declare userId: ForeignKey<User['id']>;
-  declare dateOfBirth: Date;
+  declare dateOfBirth: string; // DATEONLY: 'YYYY-MM-DD'
   declare gender: Gender;
   declare bloodGroup: CreationOptional<string>;
   declare emergencyContactName: CreationOptional<string>;

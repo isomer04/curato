@@ -15,6 +15,10 @@ jest.mock('../../repositories/insurance.repository', () => ({
   },
 }));
 
+jest.mock('../../repositories/appointment.repository', () => ({
+  appointmentRepository: { existsForDoctorUser: jest.fn() },
+}));
+
 jest.mock('../../config/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
@@ -22,6 +26,7 @@ jest.mock('../../config/logger', () => ({
 import { insuranceService } from '../../services/insurance.service';
 import { patientRepository } from '../../repositories/patient.repository';
 import { insuranceRepository } from '../../repositories/insurance.repository';
+import { appointmentRepository } from '../../repositories/appointment.repository';
 import { NotFoundError, ForbiddenError } from '../../shared/errors';
 import { InsuranceStatus, UserRole } from '../../types/constants';
 
@@ -39,6 +44,11 @@ const makeInsurance = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const makePatient = () => ({ id: 'p1', userId: 'u1' });
+
+const admin = { userId: 'admin1', role: UserRole.ADMIN };
+const doctor = { userId: 'doc1', role: UserRole.DOCTOR };
+const doctorSeesPatient = (sees: boolean) =>
+  (appointmentRepository.existsForDoctorUser as jest.Mock).mockResolvedValue(sees);
 
 describe('InsuranceService', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -84,14 +94,14 @@ describe('InsuranceService', () => {
       await expect(insuranceService.create('u1', input)).rejects.toThrow(NotFoundError);
     });
 
-    it('passes optional coverageEndDate as Date', async () => {
+    it('passes optional coverageEndDate as a plain date string', async () => {
       (patientRepository.findByUserId as jest.Mock).mockResolvedValue(makePatient());
       (insuranceRepository.create as jest.Mock).mockResolvedValue(makeInsurance());
 
       await insuranceService.create('u1', { ...input, coverageEndDate: '2024-12-31' });
 
       expect(insuranceRepository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ coverageEndDate: expect.any(Date) })
+        expect.objectContaining({ coverageEndDate: '2024-12-31' })
       );
     });
   });
@@ -131,10 +141,11 @@ describe('InsuranceService', () => {
       (insuranceRepository.findById as jest.Mock).mockResolvedValue(mockIns);
       (insuranceRepository.update as jest.Mock).mockResolvedValue(mockIns);
 
-      const result = await insuranceService.verify('ins1', {
-        status: InsuranceStatus.VERIFIED,
-        notes: 'Confirmed with provider',
-      });
+      const result = await insuranceService.verify(
+        'ins1',
+        { status: InsuranceStatus.VERIFIED, notes: 'Confirmed with provider' },
+        admin
+      );
 
       expect(insuranceRepository.update).toHaveBeenCalledWith(
         mockIns,
@@ -149,8 +160,18 @@ describe('InsuranceService', () => {
     it('throws NotFoundError when insurance not found', async () => {
       (insuranceRepository.findById as jest.Mock).mockResolvedValue(null);
       await expect(
-        insuranceService.verify('ghost', { status: InsuranceStatus.VERIFIED })
+        insuranceService.verify('ghost', { status: InsuranceStatus.VERIFIED }, admin)
       ).rejects.toThrow(NotFoundError);
+    });
+
+    it('throws ForbiddenError when the doctor does not see this patient', async () => {
+      (insuranceRepository.findById as jest.Mock).mockResolvedValue(makeInsurance());
+      doctorSeesPatient(false);
+
+      await expect(
+        insuranceService.verify('ins1', { status: InsuranceStatus.VERIFIED }, doctor)
+      ).rejects.toThrow(ForbiddenError);
+      expect(insuranceRepository.update).not.toHaveBeenCalled();
     });
   });
 
@@ -229,13 +250,23 @@ describe('InsuranceService', () => {
       expect(result).toBe(mockIns);
     });
 
-    it('happy path — doctor reads any insurance record without ownership check', async () => {
-      const mockIns = makeInsurance({ patientId: 'other-patient' });
+    it('happy path — doctor reads the insurance of a patient they see', async () => {
+      const mockIns = makeInsurance();
       (insuranceRepository.findById as jest.Mock).mockResolvedValue(mockIns);
+      doctorSeesPatient(true);
 
       const result = await insuranceService.getById('ins1', 'doc1', UserRole.DOCTOR);
       expect(result).toBe(mockIns);
-      expect(patientRepository.findByUserId).not.toHaveBeenCalled();
+      expect(appointmentRepository.existsForDoctorUser).toHaveBeenCalledWith('doc1', 'p1');
+    });
+
+    it('throws ForbiddenError when the doctor does not see this patient', async () => {
+      (insuranceRepository.findById as jest.Mock).mockResolvedValue(makeInsurance());
+      doctorSeesPatient(false);
+
+      await expect(insuranceService.getById('ins1', 'doc1', UserRole.DOCTOR)).rejects.toThrow(
+        ForbiddenError
+      );
     });
 
     it('happy path — admin reads any insurance record without ownership check', async () => {
@@ -290,8 +321,14 @@ describe('InsuranceService', () => {
   describe('getByPatientId', () => {
     it('returns all insurance for a specific patient', async () => {
       (insuranceRepository.findByPatientId as jest.Mock).mockResolvedValue([makeInsurance()]);
-      const result = await insuranceService.getByPatientId('p1');
+      const result = await insuranceService.getByPatientId('p1', admin);
       expect(result).toHaveLength(1);
+    });
+
+    it('throws ForbiddenError when the doctor does not see this patient', async () => {
+      doctorSeesPatient(false);
+      await expect(insuranceService.getByPatientId('p1', doctor)).rejects.toThrow(ForbiddenError);
+      expect(insuranceRepository.findByPatientId).not.toHaveBeenCalled();
     });
   });
 
@@ -322,8 +359,8 @@ describe('InsuranceService', () => {
           groupNumber: 'GRP-001',
           subscriberRelation: 'spouse',
           planType: 'PPO',
-          coverageStartDate: expect.any(Date),
-          coverageEndDate: expect.any(Date),
+          coverageStartDate: '2024-01-01',
+          coverageEndDate: '2024-12-31',
           copayAmount: 30,
           deductibleAmount: 500,
         })

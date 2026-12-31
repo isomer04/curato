@@ -1,6 +1,9 @@
 
 jest.mock('../../repositories/user.repository', () => ({
   userRepository: {
+    rotateRefreshToken: jest.fn().mockResolvedValue(true),
+    reserveMfaAttempt: jest.fn().mockResolvedValue(true),
+    completeMfaLogin: jest.fn().mockResolvedValue(true),
     findByEmail: jest.fn(),
     findById: jest.fn(),
     update: jest.fn().mockResolvedValue(undefined),
@@ -23,6 +26,7 @@ jest.mock('../../repositories', () => ({
 
 jest.mock('../../utils/jwt.util', () => ({
   generateTokenPair: jest.fn(),
+  newRefreshSession: jest.fn((persistent = true) => ({ sid: 'session-1', persistent })),
   generateMfaToken: jest.fn(),
   verifyRefreshToken: jest.fn(),
 }));
@@ -69,6 +73,7 @@ const makeUser = (overrides: Record<string, unknown> = {}) => ({
   mfaEnabled: false,
   mfaSecret: null,
   mfaTempTokenHash: null,
+  mfaLastUsedStep: null,
   refreshToken: null,
   lockoutUntil: null,
   passwordResetTokenHash: null,
@@ -287,6 +292,17 @@ describe('SessionService', () => {
       (userRepository.findById as jest.Mock).mockResolvedValue(user);
 
       await expect(sessionService.refreshToken(rawToken)).rejects.toThrow(UnauthorizedError);
+    });
+
+    it('refuses a doctor who is not approved, and issues no new tokens', async () => {
+      const rawToken = 'raw-refresh-token';
+      const user = makeUser({ refreshToken: hashToken(rawToken), role: UserRole.DOCTOR });
+      (verifyRefreshToken as jest.Mock).mockReturnValue({ userId: 'user-uuid' });
+      (userRepository.findById as jest.Mock).mockResolvedValue(user);
+      (doctorRepository.findByUserId as jest.Mock).mockResolvedValue({ isApproved: false });
+
+      await expect(sessionService.refreshToken(rawToken)).rejects.toThrow(/pending admin approval/);
+      expect(generateTokenPair).not.toHaveBeenCalled();
     });
 
     it('wraps generic JWT errors in UnauthorizedError', async () => {

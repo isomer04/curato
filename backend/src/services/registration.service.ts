@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Transaction } from 'sequelize';
 import { UserRole } from '../types/constants';
-import { generateTokenPair } from '../utils/jwt.util';
+import { generateTokenPair, newRefreshSession } from '../utils/jwt.util';
 import { logger } from '../config/logger';
 import { sequelize } from '../config/database';
 import { BadRequestError, ConflictError } from '../shared/errors';
@@ -13,8 +13,10 @@ import {
   RegisterDoctorData,
   AuthResponse,
   hashToken,
+  storedRefreshToken,
 } from './auth.types';
 import { emailService } from './email.service';
+import { toDateOnly } from '../utils/date.util';
 import { sendEmailWithRetry } from '../utils/email-retry.util';
 import { PatientAllergy, DoctorLanguage } from '../models';
 
@@ -45,9 +47,6 @@ class RegistrationService {
         await createProfile(user.id, t);
       }
 
-      const tokens = generateTokenPair(user.id, user.email, user.role);
-      await userRepository.update(user, { refreshToken: hashToken(tokens.refreshToken) }, t);
-
       const verificationToken = crypto.randomBytes(32).toString('hex');
       const verificationExpiresAt = new Date(Date.now() + EMAIL_VERIFICATION_EXPIRY_MS);
       await userRepository.update(
@@ -66,6 +65,20 @@ class RegistrationService {
       );
 
       logger.info(`User registered successfully: userId=${user.id}, role=${role}`);
+
+      // login() refuses a doctor until an admin approves the profile, so
+      // registering must not hand out a session either.
+      if (role === UserRole.DOCTOR) {
+        return { user: user.toSafeObject(), pendingApproval: true };
+      }
+
+      const session = newRefreshSession();
+      const tokens = generateTokenPair(user.id, user.email, user.role, session);
+      await userRepository.update(
+        user,
+        { refreshToken: storedRefreshToken(tokens.refreshToken, session.sid) },
+        t
+      );
 
       return {
         user: user.toSafeObject(),
@@ -93,7 +106,7 @@ class RegistrationService {
       const patient = await patientRepository.create(
         {
           userId,
-          dateOfBirth: new Date(dateOfBirth),
+          dateOfBirth: toDateOnly(dateOfBirth),
           gender,
           bloodGroup,
           emergencyContactName,

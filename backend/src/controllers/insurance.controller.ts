@@ -53,13 +53,14 @@ export const updateInsurance = asyncHandler(async (req: AuthenticatedBodyRequest
   successResponse(res, { insurance }, 'Insurance record updated successfully');
 });
 
-// POST /api/v1/insurance/:id/verify  (admin only)
+// POST /api/v1/insurance/:id/verify  (admin, or a doctor who sees this patient)
 export const verifyInsurance = asyncHandler(async (req: AuthenticatedBodyRequest<VerifyInsuranceBody>, res: Response) => {
   const data = req.body;
 
   const insurance = await insuranceService.verify(
     req.params['id'],
-    data
+    data,
+    req.user
   );
   successResponse(
     res,
@@ -80,8 +81,8 @@ export const deleteInsurance = asyncHandler(async (req: AuthenticatedRequest, re
   successResponse(res, undefined, 'Insurance record deleted');
 });
 
-// GET /api/v1/insurance/patient/:patientId  (admin only)
+// GET /api/v1/insurance/patient/:patientId  (admin, or a doctor who sees this patient)
 export const getPatientInsurance = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const insurances = await insuranceService.getByPatientId(req.params['patientId']);
+  const insurances = await insuranceService.getByPatientId(req.params['patientId'], req.user);
   successResponse(res, { insurances });
 });

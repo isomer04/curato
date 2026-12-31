@@ -3,6 +3,11 @@ import * as doctorController from '../controllers/doctor.controller';
 import { authMiddleware, optionalAuthMiddleware } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { requireDoctor } from '../middleware/role.middleware';
+import {
+  createPhiAuditMiddleware,
+  PhiAction,
+  PhiResourceType,
+} from '../middleware/phi-audit.middleware';
 import { getDoctorsValidation } from '../dto/user.dto';
 import {
   createAvailabilityValidation,
@@ -40,6 +45,10 @@ router.get('/availability', authMiddleware, requireDoctor, doctorController.getM
 router.get(
   '/patients',
   authMiddleware,
+  createPhiAuditMiddleware({
+    action: PhiAction.VIEW_PATIENT_PROFILE,
+    resourceType: PhiResourceType.PATIENT_PROFILE,
+  }),
   requireDoctor,
   validate(getDoctorsValidation),
   doctorController.getDoctorPatients

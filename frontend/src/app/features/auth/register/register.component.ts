@@ -21,6 +21,7 @@
  * - Form data cleared on successful registration
  */
 import { ChangeDetectionStrategy, Component, inject, signal, computed } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
 import {
@@ -67,6 +68,10 @@ const SPECIALIZATIONS = [
   'Radiology',
   'Surgery',
 ] as const;
+
+/** The API takes digits only, with an optional leading '+'. */
+const toApiPhone = (phone: string): string | undefined =>
+  phone.replace(/[\s().-]/g, '') || undefined;
 
 @Component({
   selector: 'app-register',
@@ -152,7 +157,7 @@ export class RegisterComponent {
         Validators.maxLength(MAX_NAME_LENGTH),
       ],
     ],
-    phone: ['', [Validators.required, Validators.pattern(/^\+?[\d\s-]{10,}$/)]],
+    phone: ['', [Validators.required, Validators.pattern(/^\+?[\d\s().-]{10,}$/)]],
     dateOfBirth: ['', Validators.required],
     gender: ['' as Gender | '', Validators.required],
     address: [''],
@@ -180,7 +185,9 @@ export class RegisterComponent {
   });
 
   /** Selected role for conditional form display */
-  protected readonly selectedRole = computed(() => this.accountForm.get('role')?.value);
+  protected readonly selectedRole = toSignal(this.accountForm.controls.role.valueChanges, {
+    initialValue: this.accountForm.controls.role.value,
+  });
 
   /** Progress percentage for the progress bar */
   protected readonly progressPercentage = computed(
@@ -239,29 +246,40 @@ export class RegisterComponent {
 
     this.isLoading.set(true);
 
-    const selectedRole = this.accountForm.getRawValue().role;
-    const registrationObservable =
-      selectedRole === UserRole.PATIENT
-        ? this.authService.registerPatient(this.buildPatientRegistrationData())
-        : this.authService.registerDoctor(this.buildDoctorRegistrationData());
+    if (this.accountForm.getRawValue().role === UserRole.PATIENT) {
+      this.authService.registerPatient(this.buildPatientRegistrationData()).subscribe({
+        next: () => {
+          this.isLoading.set(false);
+          this.notificationService.success(
+            'Registration Successful!',
+            'Account created successfully. Welcome!',
+          );
+          this.router.navigate(['/']); // Navigate to dashboard/home instead of login since we auto-login
+        },
+        error: (error) => this.handleRegistrationError(error),
+      });
+      return;
+    }
 
-    registrationObservable.subscribe({
+    this.authService.registerDoctor(this.buildDoctorRegistrationData()).subscribe({
       next: () => {
         this.isLoading.set(false);
         this.notificationService.success(
-          'Registration Successful!',
-          'Account created successfully. Welcome!',
+          'Registration Received',
+          'Verify your email. You can sign in once an administrator approves your account.',
         );
-        this.router.navigate(['/']); // Navigate to dashboard/home instead of login since we auto-login
+        this.router.navigate(['/auth/login']);
       },
-      error: (error) => {
-        this.isLoading.set(false);
-        this.logger.error('Registration failed:', error);
-
-        const errorMessage = error.error?.message || 'Registration failed. Please try again.';
-        this.notificationService.error('Registration Failed', errorMessage);
-      },
+      error: (error) => this.handleRegistrationError(error),
     });
+  }
+
+  private handleRegistrationError(error: { error?: { message?: string } }): void {
+    this.isLoading.set(false);
+    this.logger.error('Registration failed:', error);
+
+    const errorMessage = error.error?.message || 'Registration failed. Please try again.';
+    this.notificationService.error('Registration Failed', errorMessage);
   }
 
   /**
@@ -278,7 +296,7 @@ export class RegisterComponent {
       confirmPassword: account.confirmPassword,
       firstName: personal.firstName,
       lastName: personal.lastName,
-      phoneNumber: personal.phone,
+      phoneNumber: toApiPhone(personal.phone),
     };
   }
 
@@ -301,10 +319,14 @@ export class RegisterComponent {
       gender: personal.gender as PatientRegisterData['gender'],
       bloodGroup,
       allergies: roleSpecific.allergies
-        ? roleSpecific.allergies.split(',').map((a) => a.trim())
+        ? roleSpecific.allergies
+            .split(',')
+            .map((a) => a.trim())
+            .filter(Boolean)
         : [],
-      emergencyContactName: roleSpecific.emergencyContactName,
-      emergencyContactPhone: roleSpecific.emergencyContactPhone,
+      // Optional: leave them out when blank, because the API refuses an empty phone number
+      emergencyContactName: roleSpecific.emergencyContactName.trim() || undefined,
+      emergencyContactPhone: toApiPhone(roleSpecific.emergencyContactPhone),
     };
   }
 
@@ -316,7 +338,7 @@ export class RegisterComponent {
       specialization: roleSpecific.specialization,
       licenseNumber: roleSpecific.licenseNumber,
       yearsOfExperience: roleSpecific.yearsOfExperience,
-      consultationFee: roleSpecific.consultationFee,
+      consultationFee: roleSpecific.consultationFee || undefined,
     };
   }
 

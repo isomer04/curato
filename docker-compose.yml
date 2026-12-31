@@ -40,9 +40,9 @@ services:
       # Overriding DB fields just to be thoroughly sure it matches what the container brings up.
       - DB_HOST=db
       - DB_PORT=3306
-      - DB_NAME=healthcare_db
-      - DB_USER=db_user
-      - DB_PASSWORD=db_password
+      - DB_NAME=${DB_NAME:-healthcare_db}
+      - DB_USER=${DB_USER:-db_user}
+      - DB_PASSWORD=${DB_PASSWORD}
       - DB_DIALECT=mysql
 
 volumes:

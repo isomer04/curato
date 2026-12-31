@@ -19,7 +19,7 @@ export class PatientAllergy extends Model<
     declare patientId: ForeignKey<Patient['id']>;
     declare allergyName: string;
     declare severity: CreationOptional<Severity | null>;
-    declare notedDate: CreationOptional<Date | null>;
+    declare notedDate: CreationOptional<string | null>;
     declare createdAt: CreationOptional<Date>;
     declare updatedAt: CreationOptional<Date>;
 

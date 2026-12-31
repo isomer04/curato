@@ -23,8 +23,8 @@ export class Insurance extends Model<
     declare subscriberName: string;
     declare subscriberRelation: string;
     declare planType: CreationOptional<string>;
-    declare coverageStartDate: Date;
-    declare coverageEndDate: CreationOptional<Date>;
+    declare coverageStartDate: string; // DATEONLY: 'YYYY-MM-DD'
+    declare coverageEndDate: CreationOptional<string>;
     declare copayAmount: CreationOptional<number>;
     declare deductibleAmount: CreationOptional<number>;
     declare deductibleMet: CreationOptional<number>;

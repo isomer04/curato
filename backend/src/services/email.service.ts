@@ -198,7 +198,7 @@ class EmailService {
    * Send a password reset email.
    */
   async sendPasswordResetEmail(to: string, name: string, resetToken: string): Promise<EmailResult> {
-    const resetUrl = `${frontendUrl}/reset-password?token=${resetToken}`;
+    const resetUrl = `${frontendUrl}/auth/reset-password?token=${resetToken}`;
 
     const html = await renderEmail('password-reset', {
       name,

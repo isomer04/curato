@@ -7,6 +7,7 @@ import {
 import { DoctorAvailability } from '../models';
 import { DayOfWeek } from '../types/constants';
 import { sequelize } from '../config/database';
+import { toDateOnly } from '../utils/date.util';
 
 export interface CreateAvailabilityData {
   doctorId: string;
@@ -38,11 +39,8 @@ class AvailabilityService {
       effectiveTo,
     } = data;
 
-    // Normalise to the formats each downstream call expects
-    const dateToStr = (d: string | Date): string =>
-      d instanceof Date ? d.toISOString().split('T')[0] : d;
-    const effectiveFromStr = dateToStr(effectiveFrom);
-    const effectiveToStr = effectiveTo ? dateToStr(effectiveTo) : undefined;
+    const effectiveFromStr = toDateOnly(effectiveFrom);
+    const effectiveToStr = effectiveTo ? toDateOnly(effectiveTo) : undefined;
 
     const doctorExists = await availabilityRepository.doctorExists(doctorId);
     if (!doctorExists) throw new NotFoundError('Doctor not found');
@@ -65,8 +63,8 @@ class AvailabilityService {
       startTime,
       endTime,
       slotDuration,
-      effectiveFrom: new Date(effectiveFromStr),
-      effectiveTo: effectiveToStr ? new Date(effectiveToStr) : undefined,
+      effectiveFrom: effectiveFromStr,
+      effectiveTo: effectiveToStr,
     });
 
     logger.info(`Availability created for doctor ${doctorId} on ${dayOfWeek}`);
@@ -88,7 +86,7 @@ class AvailabilityService {
 
     const { effectiveTo, ...rest } = data;
     const payload: RepoUpdateData = { ...rest };
-    if (effectiveTo) payload.effectiveTo = new Date(effectiveTo);
+    if (effectiveTo) payload.effectiveTo = toDateOnly(effectiveTo);
 
     await availabilityRepository.update(availability, payload);
     logger.info(`Availability updated: ${id}`);
@@ -114,7 +112,7 @@ class AvailabilityService {
     const doctorExists = await availabilityRepository.doctorExists(doctorId);
     if (!doctorExists) throw new NotFoundError('Doctor not found');
 
-    const effectiveFromDate = new Date(effectiveFrom);
+    const effectiveFromDate = toDateOnly(effectiveFrom);
 
     // Build all slot records up-front so the transaction only runs DB operations
     const slotData = schedule.map(slot => ({
