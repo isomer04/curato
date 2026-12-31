@@ -1,8 +1,11 @@
+import { env } from '../src/config/env';
+import { assertSeedAllowed } from '../src/utils/seed-guard.util';
 import { User, Doctor, DoctorAvailability, initializeAssociations } from '../src/models';
 import { UserRole, DayOfWeek } from '../src/types/constants';
 
 const addDoctors = async () => {
   try {
+    assertSeedAllowed('ALLOW_DEMO_SEED', env);
     initializeAssociations();
 
     const doctorsData = [
@@ -49,6 +52,7 @@ const addDoctors = async () => {
         role: UserRole.DOCTOR,
         firstName: dr.firstName,
         lastName: dr.lastName,
+        isEmailVerified: true,
       });
 
       const doctor = await Doctor.create({
@@ -58,15 +62,15 @@ const addDoctors = async () => {
         yearsOfExperience: 10,
         consultationFee: 200,
         bio: dr.bio,
+        isApproved: true,
       });
 
       createdDoctors.push(doctor);
     }
 
     const days = Object.values(DayOfWeek);
-    const effectiveFrom = new Date();
-    const effectiveTo = new Date();
-    effectiveTo.setFullYear(effectiveTo.getFullYear() + 1);
+    const effectiveFrom = new Date().toISOString().slice(0, 10);
+    const effectiveTo = new Date(Date.now() + 365 * 86400_000).toISOString().slice(0, 10);
 
     for (const doc of createdDoctors) {
       for (const day of days) {

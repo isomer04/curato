@@ -72,8 +72,10 @@ jobs:
             sudo chown -R "$(whoami)" node_modules 2>/dev/null || true
             npm ci
             npm run migrate
-            npm run demo-seed
-            npm run seed:demo-accounts
+            # This server is the public demo. Remove both lines before it holds real data:
+            # they create accounts, one of them an admin, whose passwords are public.
+            ALLOW_DEMO_SEED=true npm run demo-seed
+            ALLOW_DEMO_SEED=true npm run seed:demo-accounts
             cd ..
 
             cd frontend

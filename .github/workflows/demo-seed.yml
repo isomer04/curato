@@ -19,8 +19,10 @@ jobs:
 
     steps:
       - name: Validate confirmation input
+        env:
+          CONFIRM: ${{ github.event.inputs.confirm }}
         run: |
-          if [ "${{ github.event.inputs.confirm }}" != "RESET" ]; then
+          if [ "$CONFIRM" != "RESET" ]; then
             echo "::error::You must type RESET in the confirm field to proceed."
             exit 1
           fi
@@ -58,5 +60,5 @@ jobs:
             cd "$REPO_DIR/backend"
 
             echo "[reset-demo] Running demo-seed:reset on $(hostname) at $(date -u)"
-            npm run demo-seed:reset
+            ALLOW_DEMO_SEED=true npm run demo-seed:reset
             echo "[reset-demo] Completed successfully."

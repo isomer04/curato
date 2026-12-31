@@ -11,6 +11,8 @@ import {
   Insurance,
   Message,
 } from '../src/models';
+import { env } from '../src/config/env';
+import { assertSeedAllowed } from '../src/utils/seed-guard.util';
 import { runDemoSeed } from './demo-seed';
 
 const DEMO_EMAIL_PATTERN = 'demo.%@infinitesevens.com';
@@ -56,6 +58,33 @@ const resetDemoData = async (): Promise<void> => {
       paranoid: false,
     });
     const demoAppointmentIds = demoAppointments.map((a) => a.id);
+
+    // Visits and messages between demo users and other people are not demo data
+    const sharedVisits = await Appointment.count({
+      where: {
+        id: { [Op.in]: demoAppointmentIds },
+        [Op.or]: [
+          { patientId: { [Op.notIn]: demoPatientIds } },
+          { doctorId: { [Op.notIn]: demoDoctorIds } },
+        ],
+      },
+      paranoid: false,
+    });
+    const sharedMessages = await Message.count({
+      where: {
+        [Op.or]: [
+          { senderId: { [Op.in]: demoUserIds }, receiverId: { [Op.notIn]: demoUserIds } },
+          { receiverId: { [Op.in]: demoUserIds }, senderId: { [Op.notIn]: demoUserIds } },
+        ],
+      },
+      paranoid: false,
+    });
+    if (sharedVisits + sharedMessages > 0 && process.env['DELETE_SHARED_DATA'] !== 'true') {
+      throw new Error(
+        `Stopped: ${sharedVisits} visit(s) and ${sharedMessages} message(s) also belong to users ` +
+          'who are not demo accounts. Set DELETE_SHARED_DATA=true to delete them for good.'
+      );
+    }
 
     // Delete in dependency order (children before parents)
 
@@ -107,7 +136,7 @@ const resetDemoData = async (): Promise<void> => {
     if (demoDoctorIds.length > 0) {
       await DoctorAvailability.destroy({
         where: { doctorId: { [Op.in]: demoDoctorIds } },
-        force: false, // non-paranoid model
+        force: true, // hard-delete: paranoid model
       });
       console.log('[demo-seed-reset] Doctor availability deleted.');
     }
@@ -144,6 +173,7 @@ const resetDemoData = async (): Promise<void> => {
 
 const main = async (): Promise<void> => {
   try {
+    assertSeedAllowed('ALLOW_DEMO_SEED', env);
     initializeAssociations();
     await sequelize.authenticate();
     await resetDemoData();
