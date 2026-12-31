@@ -12,7 +12,10 @@
  * that is NULL for rows that must not count, because NULLs never collide in a
  * unique index. Functional key parts need MySQL 8.0.13 or newer.
  *
- * The new rules are weaker than the old ones, so existing data always fits.
+ * The new rules are weaker than the old ones, so data that fitted the old indexes
+ * always fits. A database that lost an old index can hold real duplicates. Those
+ * stop the migration with a clear message, because only a person can decide which
+ * booking is the right one.
  *
  * @type {import('sequelize-cli').Migration}
  */
@@ -41,10 +44,25 @@ const INDEXES = [
 const hasIndex = async (queryInterface, table, name) =>
   (await queryInterface.showIndex(table)).some(index => index.name === name);
 
+const assertNoDuplicates = async (queryInterface, table, columns, condition) => {
+  const [groups] = await queryInterface.sequelize.query(
+    `SELECT GROUP_CONCAT(id) AS ids FROM ${table}
+      WHERE NOT (${condition}) GROUP BY ${columns} HAVING COUNT(*) > 1`
+  );
+  if (groups.length > 0) {
+    throw new Error(
+      `${table} has ${groups.length} group(s) of active rows with the same ${columns}. ` +
+        `Cancel or delete the extra rows, then run the migration again. ` +
+        `IDs: ${groups.map(group => group.ids).join(' | ')}`
+    );
+  }
+};
+
 module.exports = {
   async up(queryInterface) {
     for (const { table, before, after } of INDEXES) {
       if (!(await hasIndex(queryInterface, table, after.name))) {
+        await assertNoDuplicates(queryInterface, table, before.columns, after.condition);
         await queryInterface.sequelize.query(
           `CREATE UNIQUE INDEX ${after.name} ON ${table}
              (${before.columns}, (CASE WHEN ${after.condition} THEN NULL ELSE 1 END))`
