@@ -26,6 +26,10 @@ export class DoctorService {
     return this.http.get<AvailabilityResponse>(`${this.apiUrl}/availability`);
   }
 
+  /**
+   * Replace the weekly schedule.
+   * @param effectiveFrom first day it applies, 'YYYY-MM-DD'
+   */
   updateSchedule(
     schedule: Array<{
       dayOfWeek: DayOfWeek;
@@ -44,8 +48,11 @@ export class DoctorService {
       data: { availabilities: DoctorAvailability[] };
       message?: string;
     }>(`${this.apiUrl}/schedule`, {
-      schedule,
-      effectiveFrom,
+      // The API expects the start on each entry, as an ISO datetime
+      schedule: schedule.map((day) => ({
+        ...day,
+        effectiveFrom: `${effectiveFrom}T00:00:00.000Z`,
+      })),
     });
   }
 

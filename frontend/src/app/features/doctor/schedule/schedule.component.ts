@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { DoctorService } from '../../../core/services/doctor.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { DayOfWeek } from '../../../core/models';
+import { toLocalDateString } from '../../../core/utils/local-date';
 
 interface ScheduleDay {
   isActive: boolean;
@@ -79,16 +80,25 @@ export class ScheduleComponent implements OnInit {
   protected loadSchedule(): void {
     this.doctorService.getAvailability().subscribe({
       next: (response) => {
+        const availability = response.data.availability ?? [];
+        // A new doctor has no schedule yet and starts from the defaults
+        if (availability.length === 0) return;
+
         this.schedule.update((current) => {
           const updated = { ...current };
-          response.data.availability?.forEach((avail) => {
+          // Only working days are returned, so every other day is off
+          this.daysOfWeek.forEach((day) => {
+            updated[day] = { ...updated[day], isActive: false };
+          });
+          availability.forEach((avail) => {
             const day = avail.dayOfWeek as DayOfWeek;
             if (updated[day]) {
               updated[day] = {
                 ...updated[day],
                 isActive: avail.isActive,
-                startTime: avail.startTime,
-                endTime: avail.endTime,
+                // The API returns HH:MM:SS, but accepts only HH:MM
+                startTime: avail.startTime.slice(0, 5),
+                endTime: avail.endTime.slice(0, 5),
                 slotDuration: avail.slotDuration,
               };
             }
@@ -100,7 +110,6 @@ export class ScheduleComponent implements OnInit {
   }
 
   protected saveSchedule(): void {
-    this.isSaving.set(true);
 
     const scheduleSnapshot = this.schedule();
     const scheduleData = this.daysOfWeek
@@ -112,8 +121,14 @@ export class ScheduleComponent implements OnInit {
         slotDuration: scheduleSnapshot[day].slotDuration,
       }));
 
+    if (scheduleData.length === 0) {
+      this.notificationService.error('Error', 'Select at least one working day');
+      return;
+    }
+
+    this.isSaving.set(true);
     this.doctorService
-      .updateSchedule(scheduleData, new Date().toISOString().split('T')[0])
+      .updateSchedule(scheduleData, toLocalDateString())
       .subscribe({
         next: () => {
           this.isSaving.set(false);

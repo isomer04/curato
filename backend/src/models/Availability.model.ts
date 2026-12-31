@@ -151,6 +151,10 @@ DoctorAvailability.init(
             endTimeAfterStartTime(this: DoctorAvailability) {
                 // Use numeric comparison — string comparison of '9:00' >= '10:00' is true
                 // because '9' > '1', so un-padded times fail incorrectly.
+                // A bulk update validates only the columns it sets, so both may be missing.
+                if (!this.startTime || !this.endTime) {
+                    return;
+                }
                 if (timeToMinutes(this.startTime) >= timeToMinutes(this.endTime)) {
                     throw new Error('End time must be after start time');
                 }

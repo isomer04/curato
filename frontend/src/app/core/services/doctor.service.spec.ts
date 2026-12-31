@@ -52,8 +52,10 @@ describe('DoctorService', () => {
 
       const req = httpMock.expectOne(`${apiUrl}/schedule`);
       expect(req.request.method).toBe('POST');
-      expect(req.request.body.schedule).toEqual(scheduleData);
-      expect(req.request.body.effectiveFrom).toBe(effectiveFrom);
+      // Same shape as WeeklyScheduleBodySchema in the backend, which refuses unknown keys
+      expect(req.request.body).toEqual({
+        schedule: [{ ...scheduleData[0], effectiveFrom: '2025-01-01T00:00:00.000Z' }],
+      });
       req.flush({ success: true, data: { availabilities: [] } });
     });
   });
