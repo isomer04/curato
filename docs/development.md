@@ -28,12 +28,14 @@ npm run install:all
 
 ```bash
 cp backend/.env.example backend/.env
+cp backend/src/config/env.example.ts backend/src/config/env.ts
 ```
 
 PowerShell:
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
+Copy-Item backend/src/config/env.example.ts backend/src/config/env.ts
 ```
 
 Update values in `backend/.env` for your local machine. See

@@ -21,8 +21,9 @@
 
 Curato streamlines the appointment lifecycle between patients and providers. It
 pairs an Angular single-page app with a layered Express API and includes JWT auth
-with refresh-token rotation, MFA, role-based access control, PHI audit logging,
-and encrypted sensitive data.
+with refresh-token rotation, MFA, role-based access control, and PHI audit
+logging. Messages, patient addresses, and MFA secrets are encrypted in the
+database.
 
 **Live demo:** ~~deployed with HTTPS on AWS Lightsail.~~ **Currently down** — AWS free tier expired; redeployment pending. See the [demo gif](assets/curato.gif) below.
 
@@ -50,7 +51,37 @@ All demo accounts use the password **`Demo1234!`**. No registration required.
 - **Doctor portal** — manage availability, confirm and complete appointments, review authorized patient context.
 - **Admin portal** — manage users and roles, approve doctors, verify insurance, view system metrics.
 - **Messaging** — direct messaging with unread counters and read-state updates.
-- **Notifications** — real-time alerts, with appointment events emitted only after the database transaction commits.
+- **Notifications** — appointment events are stored as notifications, and emitted only after the database transaction commits. There is no page to read them yet.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TD
+    Browser["Browser: Angular 21 app"]
+    subgraph API["Express 5 API (/api/v1)"]
+        Middleware["Middleware: rate limit, JWT auth, roles, Zod validation, PHI audit"]
+        Controllers["Controllers"]
+        Services["Services"]
+        Repositories["Repositories and Sequelize models"]
+        Events["Event bus and notification subscriber"]
+    end
+    MySQL[("MySQL 8")]
+    SendGrid["SendGrid email API"]
+
+    Browser -->|"HTTPS, JSON"| Middleware
+    Middleware --> Controllers
+    Controllers --> Services
+    Services --> Repositories
+    Services -->|"after commit"| Events
+    Events -->|"stores notifications"| Repositories
+    Middleware -->|"audit entries"| Repositories
+    Repositories --> MySQL
+    Services --> SendGrid
+```
+
+More detail is in [docs/architecture.md](docs/architecture.md).
 
 ---
 
@@ -74,9 +105,12 @@ All demo accounts use the password **`Demo1234!`**. No registration required.
 
 ```bash
 npm run install:all
-cp backend/.env.example backend/.env
-cd backend && npm run migrate
-npx ts-node scripts/create-phi-audit-table.ts
+cp backend/.env.example backend/.env    # then set your MySQL login
+cp backend/src/config/env.example.ts backend/src/config/env.ts
+cd backend
+npx ts-node scripts/create-db.ts        # creates the empty database
+npm run migrate
+npm run demo-seed                       # optional: the demo accounts above
 cd ..
 npm start
 ```
