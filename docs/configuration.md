@@ -12,6 +12,7 @@ setup.
 | PORT         | API port                 | 3000                  | Yes                    |
 | API_VERSION  | API base version segment | v1                    | Yes                    |
 | FRONTEND_URL | Allowed CORS origin      | http://localhost:4200 | Yes                    |
+| CLINIC_TIMEZONE | IANA zone of appointment times | empty (UTC dates) | Recommended |
 | LOG_LEVEL    | Logger verbosity         | debug                 | Yes                    |
 
 `FRONTEND_URL` must be an exact origin and include the protocol (`http://` or

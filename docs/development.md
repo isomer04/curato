@@ -61,6 +61,10 @@ Current migration set:
 - `20260425000000-index-strategy-and-enum-expansion.js`: updates index strategy and expands enums
 - `20260426000000-normalize-json-columns.js`: normalizes JSON columns into relational tables
 - `20261122000100-add-auth-security-columns-to-users.js`: adds auth security token-hash columns and indexes
+- `20261230000100-add-email-change-columns-to-users.js`: adds the email-change columns
+- `20261230000200-add-patient-profile-audit-action.js`: adds an audit action for profile changes
+- `20261230000300-free-cancelled-slots.js`: lets cancelled slots be booked again (MySQL 8.0.13+)
+- `20261230000400-add-mfa-last-used-step-to-users.js`: remembers the last used MFA code
 
 Apply the one-time PHI audit table creation script:
 
@@ -165,7 +169,7 @@ docker-compose exec api npx ts-node scripts/create-phi-audit-table.ts
 | npm run test:unit                    | Run unit tests only                          |
 | npm run test:integration             | Run integration tests only                   |
 | npm run typecheck                    | Type-check backend without emit              |
-| npm run seed                         | Seed development data                        |
+| npm run seed                         | Drop all tables and seed development data    |
 | npm run seed:demo-accounts           | Seed specific demo accounts                  |
 | npm run demo-seed                    | Run full demo environment seed               |
 | npm run demo-seed:reset              | Reset and recreate demo environment seed     |
@@ -196,6 +200,15 @@ npm test
 npm run test:unit
 npm run test:integration
 npm run test:coverage
+```
+
+`npm test` needs no database. `npm run test:db` runs the same API against a real
+MySQL 8 database. Create an empty database with `test` in its name, migrate it,
+then run:
+
+```bash
+DB_NAME=healthcare_test npm run migrate
+TEST_DB_HOST=localhost TEST_DB_NAME=healthcare_test TEST_DB_USER=root TEST_DB_PASSWORD=... npm run test:db
 ```
 
 The backend test setup includes open-handle detection and separate unit or

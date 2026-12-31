@@ -162,6 +162,13 @@ export const validateProductionEnv = (): void => {
     const val = process.env[v];
     return val !== undefined && val.length < 32;
   });
+  // The values from the example files are long enough, but everybody knows them
+  const placeholders = secretVars.filter(v =>
+    /^(CHANGE_ME|REPLACE_WITH|your-)/i.test(process.env[v] ?? '')
+  );
+  if (placeholders.length > 0) {
+    throw new Error(`Placeholder secrets must be replaced: ${placeholders.join(', ')}`);
+  }
   if (weakSecrets.length > 0) {
     throw new Error(`Weak secrets detected (must be ≥32 chars): ${weakSecrets.join(', ')}`);
   }
