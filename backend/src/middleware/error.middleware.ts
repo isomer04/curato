@@ -55,6 +55,12 @@ export const errorMiddleware = (
     return;
   }
 
+  // Handle Sequelize unique constraint errors. Check this first: it extends ValidationError
+  if (err instanceof UniqueConstraintError) {
+    errorResponse(res, 'Resource already exists', 409);
+    return;
+  }
+
   // Handle Sequelize validation errors
   if (err instanceof SeqValidationError) {
     const validationErrors: Record<string, string[]> = {};
@@ -66,12 +72,6 @@ export const errorMiddleware = (
       validationErrors[field].push(e.message);
     });
     errorResponse(res, 'Validation error', 400, validationErrors);
-    return;
-  }
-
-  // Handle Sequelize unique constraint errors
-  if (err instanceof UniqueConstraintError) {
-    errorResponse(res, 'Resource already exists', 409);
     return;
   }
 

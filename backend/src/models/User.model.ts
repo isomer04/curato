@@ -10,6 +10,18 @@ import { sequelize } from '../config/database';
 import { UserRole } from '../types/constants';
 import { hashPassword, comparePassword as comparePasswordUtil } from '../utils/password.util';
 
+/** Never sent to a client, and not loaded unless asked for. */
+const SENSITIVE_FIELDS = [
+  'password',
+  'refreshToken',
+  'mfaSecret',
+  'mfaTempTokenHash',
+  'mfaLastUsedStep',
+  'passwordResetTokenHash',
+  'emailVerificationTokenHash',
+  'emailChangeTokenHash',
+] as const;
+
 export class User extends Model<InferAttributes<User>, InferCreationAttributes<User>> {
   declare id: CreationOptional<string>;
   declare email: string;
@@ -28,6 +40,8 @@ export class User extends Model<InferAttributes<User>, InferCreationAttributes<U
   declare mfaSecret: CreationOptional<string | null>;
   // Single-use hash for MFA temp tokens – prevents replay attacks
   declare mfaTempTokenHash: CreationOptional<string | null>;
+  // TOTP time step of the last accepted code – a code works once
+  declare mfaLastUsedStep: CreationOptional<number | null>;
   // Password-reset flow
   declare passwordResetTokenHash: CreationOptional<string | null>;
   declare passwordResetExpiresAt: CreationOptional<Date | null>;
@@ -53,9 +67,12 @@ export class User extends Model<InferAttributes<User>, InferCreationAttributes<U
     return this.lockoutUntil !== null && this.lockoutUntil > new Date();
   }
 
-  toSafeObject(): Omit<InferAttributes<User>, 'password' | 'refreshToken' | 'mfaSecret'> {
-    const { password: _, refreshToken: __, mfaSecret: ___, ...safeUser } = this.toJSON();
-    return safeUser;
+  toSafeObject(): Omit<InferAttributes<User>, (typeof SENSITIVE_FIELDS)[number]> {
+    const safeUser: Partial<InferAttributes<User>> = { ...this.toJSON() };
+    for (const field of SENSITIVE_FIELDS) {
+      delete safeUser[field];
+    }
+    return safeUser as Omit<InferAttributes<User>, (typeof SENSITIVE_FIELDS)[number]>;
   }
 }
 
@@ -153,6 +170,10 @@ User.init(
       type: DataTypes.STRING(255),
       allowNull: true,
     },
+    mfaLastUsedStep: {
+      type: DataTypes.INTEGER.UNSIGNED,
+      allowNull: true,
+    },
     passwordResetTokenHash: {
       type: DataTypes.STRING(255),
       allowNull: true,
@@ -200,15 +221,7 @@ User.init(
     indexes: [{ fields: ['role'] }],
     defaultScope: {
       attributes: {
-        exclude: [
-          'password',
-          'refreshToken',
-          'mfaSecret',
-          'mfaTempTokenHash',
-          'passwordResetTokenHash',
-          'emailVerificationTokenHash',
-          'emailChangeTokenHash',
-        ],
+        exclude: [...SENSITIVE_FIELDS],
       },
     },
     hooks: {

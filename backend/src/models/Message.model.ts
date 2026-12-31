@@ -11,6 +11,16 @@ import { sequelize } from '../config/database';
 import { User } from './User.model';
 import { encrypt, decrypt, isEncrypted } from '../utils/crypto.util';
 
+/** Readable text of a stored message. Raw SQL results must be passed through this too. */
+export const decryptContent = (stored: string): string => {
+  if (!stored) return stored;
+  try {
+    return isEncrypted(stored) ? decrypt(stored) : stored;
+  } catch {
+    return stored;
+  }
+};
+
 export class Message extends Model<InferAttributes<Message>, InferCreationAttributes<Message>> {
   declare id: CreationOptional<string>;
   declare senderId: ForeignKey<User['id']>;
@@ -61,19 +71,12 @@ Message.init(
       type: DataTypes.TEXT,
       allowNull: false,
       validate: {
+        // No length check here: validators see the ciphertext, which is more
+        // than twice as long. SendMessageBodySchema limits the text itself.
         notEmpty: true,
-        len: [1, 5000],
       },
       get(): string {
-        const raw = this.getDataValue('content');
-        if (!raw) return raw;
-        try {
-          return isEncrypted(raw as unknown as string)
-            ? decrypt(raw as unknown as string)
-            : (raw as unknown as string);
-        } catch {
-          return raw;
-        }
+        return decryptContent(this.getDataValue('content'));
       },
       set(value: string) {
         this.setDataValue('content', encrypt(value) as unknown as string);
