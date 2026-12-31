@@ -232,7 +232,7 @@ describe('EmailService', () => {
 
       expect(mockSendEmail).toHaveBeenCalledWith(
         expect.objectContaining({
-          text: expect.stringContaining(`${FRONTEND_URL}/reset-password?token=reset-tok`),
+          text: expect.stringContaining(`${FRONTEND_URL}/auth/reset-password?token=reset-tok`),
         })
       );
     });

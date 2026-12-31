@@ -190,6 +190,20 @@ describe('RegisterComponent', () => {
             );
         });
 
+        it('RegisterComponent — optional fields left blank, phone typed as in the placeholder', () => {
+            mockAuthService.registerPatient.and.returnValue(of(mockSuccessResponse));
+            fillValidForm(UserRole.PATIENT);
+            component['personalForm'].patchValue({ phone: '+1 (555) 123-4567' });
+            expect(component['personalForm'].valid).toBeTrue();
+
+            component['onSubmit']();
+
+            const data = mockAuthService.registerPatient.calls.mostRecent().args[0];
+            expect(data.phoneNumber).toBe('+15551234567');
+            expect(data.emergencyContactPhone).toBeUndefined();
+            expect(data.emergencyContactName).toBeUndefined();
+        });
+
         it('RegisterComponent — patient with empty dateOfBirth — sets empty string for dateOfBirth', () => {
             mockAuthService.registerPatient.and.returnValue(of(mockSuccessResponse));
             fillValidForm(UserRole.PATIENT);

@@ -354,7 +354,11 @@ describe('AuthService', () => {
 
       const req = httpMock.expectOne(`${environment.apiUrl}/auth/reset-password`);
       expect(req.request.method).toBe('POST');
-      expect(req.request.body).toEqual({ token: 'reset-tok', newPassword: 'NewPass1!' });
+      expect(req.request.body).toEqual({
+        token: 'reset-tok',
+        newPassword: 'NewPass1!',
+        confirmNewPassword: 'NewPass1!',
+      });
       req.flush({ success: true });
     });
   });

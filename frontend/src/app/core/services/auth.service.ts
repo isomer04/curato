@@ -294,6 +294,8 @@ export class AuthService {
     return this.http.post<{ success: boolean; message?: string }>(`${this.apiUrl}/reset-password`, {
       token,
       newPassword,
+      // Required by the API. The form has already compared both fields.
+      confirmNewPassword: newPassword,
     });
   }
 
