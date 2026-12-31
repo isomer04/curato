@@ -15,10 +15,17 @@ const baseConfig = {
   },
 };
 
+// Same rule as in src/config/database.ts: only a local database may be asked for
+// its public key over a connection without TLS.
+const localOptions = ['localhost', '127.0.0.1', '::1', 'db'].includes(baseConfig.host)
+  ? { dialectOptions: { allowPublicKeyRetrieval: true } }
+  : {};
+
 module.exports = {
-  development: { ...baseConfig },
+  development: { ...baseConfig, ...localOptions },
   test: {
     ...baseConfig,
+    ...localOptions,
     database: process.env.DB_NAME_TEST || `${baseConfig.database}_test`,
   },
   production: {

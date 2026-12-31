@@ -3,14 +3,14 @@
  * tables. They run freely on a local database only. Anywhere else, the person
  * who runs them must say so through an environment variable.
  */
-const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', 'db'];
+export const LOCAL_DB_HOSTS = ['localhost', '127.0.0.1', '::1', 'db'];
 
 export const assertSeedAllowed = (
   overrideVariable: 'ALLOW_DEMO_SEED' | 'ALLOW_DESTRUCTIVE_SEED',
   target: { nodeEnv: string; dbHost: string; dbName: string },
   environment: NodeJS.ProcessEnv = process.env
 ): void => {
-  const isLocal = target.nodeEnv !== 'production' && LOCAL_HOSTS.includes(target.dbHost);
+  const isLocal = target.nodeEnv !== 'production' && LOCAL_DB_HOSTS.includes(target.dbHost);
   if (isLocal || environment[overrideVariable] === 'true') {
     return;
   }
