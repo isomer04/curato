@@ -7,7 +7,7 @@ import {
   LabResult,
   MedicalAttachment,
 } from '../models';
-import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../config/constants';
+import { DEFAULT_PAGE_SIZE, MAX_EXPORT_RECORDS } from '../config/constants';
 
 class MedicalRecordRepository {
   async findAllByPatientId(
@@ -15,7 +15,7 @@ class MedicalRecordRepository {
     page = 1,
     limit: number = DEFAULT_PAGE_SIZE
   ): Promise<{ records: MedicalRecord[]; total: number }> {
-    const safeLimit = Math.min(limit, MAX_PAGE_SIZE);
+    const safeLimit = Math.min(limit, MAX_EXPORT_RECORDS);
     const offset = (page - 1) * safeLimit;
 
     const result = await MedicalRecord.findAndCountAll({

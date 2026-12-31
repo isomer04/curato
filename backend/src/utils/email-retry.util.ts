@@ -21,7 +21,11 @@ export const sendEmailWithRetry = async (
 ): Promise<void> => {
   for (let attempt = 1; attempt <= MAX_EMAIL_RETRIES; attempt += 1) {
     try {
-      await sendFn();
+      // The email client reports a failure in its result and does not throw
+      const result = (await sendFn()) as { success?: boolean; error?: string } | undefined;
+      if (result?.success === false) {
+        throw new Error(result.error ?? 'Email was not sent');
+      }
       return;
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);

@@ -28,6 +28,7 @@ import {
   DASHBOARD_UPCOMING_APPOINTMENTS_LIMIT,
   TEXT_TRUNCATE_LENGTH,
 } from '../../../core/constants';
+import { toLocalDateString } from '../../../core/utils/local-date';
 import { StatusBadgePipe } from '../../../shared/pipes/status-badge.pipe';
 
 /**
@@ -78,7 +79,7 @@ export class DoctorDashboardComponent implements OnInit {
   protected readonly truncateLength = TEXT_TRUNCATE_LENGTH;
 
   /** Today's date in ISO format for API queries */
-  protected readonly today = new Date().toISOString().split('T')[0];
+  protected readonly today = toLocalDateString();
 
   /** Loading state — starts true so no zero-flash before first data load */
   protected readonly isLoading = signal(true);

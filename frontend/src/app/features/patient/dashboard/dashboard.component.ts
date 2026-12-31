@@ -31,6 +31,7 @@ import { LoggerService } from '../../../core/services/logger.service';
 import { Appointment } from '../../../core/models';
 import { AppointmentStatusCounts } from '../../../core/models/dashboard.model';
 import { DASHBOARD_UPCOMING_APPOINTMENTS_LIMIT } from '../../../core/constants';
+import { toLocalDateString } from '../../../core/utils/local-date';
 import { StatusBadgePipe } from '../../../shared/pipes/status-badge.pipe';
 
 /**
@@ -131,7 +132,9 @@ export class PatientDashboardComponent implements OnInit {
     forkJoin({
       stats: this.appointmentService.getDashboardStats(),
       upcoming: this.appointmentService.getAppointments({
-        limit: DASHBOARD_UPCOMING_APPOINTMENTS_LIMIT,
+        // The list is sorted oldest first, so without a start date it holds past visits
+        startDate: toLocalDateString(),
+        limit: 50,
       }),
     }).subscribe({
       next: ({ stats }) => {

@@ -18,6 +18,9 @@ interface AdminUserFilters {
 }
 
 interface AdminUserUpdateData {
+  firstName?: string;
+  lastName?: string;
+  email?: string;
   isActive?: boolean;
   role?: UserRole;
 }
@@ -97,9 +100,15 @@ class AdminService {
     const user = await userRepository.findById(userId);
     if (!user) throw new NotFoundError('User not found');
 
+    const { isActive: _isActive, ...changes } = data;
+    if (changes.email && changes.email !== user.email) {
+      const existing = await userRepository.findByEmail(changes.email);
+      if (existing) throw new ConflictError('A user with this email already exists');
+    }
+
     await sequelize.transaction(async t => {
-      if (data.role !== undefined) {
-        await userRepository.update(user, { role: data.role }, t);
+      if (Object.keys(changes).length > 0) {
+        await userRepository.update(user, changes, t);
       }
 
       if (data.isActive !== undefined) {
