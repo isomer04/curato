@@ -48,7 +48,7 @@ describeDb('sessions (MySQL)', () => {
   it('lets one of several parallel refreshes win', async () => {
     const first = await login(await createUser(UserRole.PATIENT));
     const all = await Promise.all([1, 2, 3].map(() => send('refresh-token', first)));
-    expect(all.filter(r => r.status === 200).length).toBeLessThanOrEqual(1);
+    expect(all.filter(r => r.status === 200)).toHaveLength(1);
   });
 
   it('does not end a newer login when an older device refreshes', async () => {
